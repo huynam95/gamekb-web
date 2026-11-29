@@ -1184,6 +1184,35 @@ export default function Home() {
     if (groupId === group.id) setIdeasRevision((current) => current + 1);
   }
 
+  /** Delete an idea for good, straight from its card (same as Delete on the idea page). */
+  async function deleteIdea(idea: DetailRow) {
+    const used = usageData ? usageOf(idea.id).total : 0;
+    const ok = await confirmNotice({
+      kind: "warning",
+      title: "Delete idea?",
+      message: `"${idea.title}" will be deleted with its clips and sources.${used > 0 ? ` It is used in ${used} video${used === 1 ? "" : "s"} and will be removed from ${used === 1 ? "that project" : "those projects"}.` : ""} This cannot be undone.`,
+      confirmText: "Delete",
+    });
+    if (!ok) return;
+    const { error } = await supabase.from("details").delete().eq("id", idea.id);
+    if (error) {
+      notifyError(error.message, "Could not delete idea");
+      return;
+    }
+    const others = (item: DetailRow) => item.id !== idea.id;
+    setIdeas((prev) => prev.filter(others));
+    setSelectedIds((prev) => prev.filter((id) => id !== idea.id));
+    setSelectedIdeas((prev) => prev.filter(others));
+    setProjectIdeas((prev) => prev.filter(others));
+    setTotalCount((count) => Math.max(0, count - 1));
+    if (idea.pinned) setPinnedCount((count) => (count === null ? count : Math.max(0, count - 1)));
+    if (previewIdea?.id === idea.id) setPreviewIdea(null);
+    // Cached pages still hold the idea: drop them and refill the current page.
+    pageCacheRef.current.clear();
+    setIdeasRevision((revision) => revision + 1);
+    success("Idea deleted.", "Deleted");
+  }
+
   async function removeIdeaFromGroup(idea: DetailRow) {
     if (!groupId || loadedGroupId !== groupId) return;
     const targetGroupId = groupId;
@@ -1799,7 +1828,7 @@ export default function Home() {
           ) : (
             <ul className={`idea-grid transition-opacity duration-150 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
               {currentIdeas.map((r, index) => (
-                 <IdeaItem key={r.id} priority={index < 6} r={r} game={games.find(g => g.id === r.game_id)} isSelectMode={isSelectMode} isSelected={selectedIds.includes(r.id)} onToggleSelect={toggleSelection} onTogglePin={togglePin} usage={usageData ? usageOf(r.id) : null} onToggleRecord={(idea) => void toggleRecord(idea)} onEditCollections={(idea) => setCollectionTarget({ ids: [idea.id], label: idea.title })} onAddToProject={(idea) => void openAddToProject(idea)} onEditGame={setEditingGame} onQuickView={setPreviewIdea} onRemoveFromGroup={groupId && loadedGroupId === groupId ? removeIdeaFromGroup : undefined} groupName={activeGroup?.name} removingFromGroup={removingGroupItems.has(`${groupId}:${r.id}`)} />
+                 <IdeaItem key={r.id} priority={index < 6} r={r} game={games.find(g => g.id === r.game_id)} isSelectMode={isSelectMode} isSelected={selectedIds.includes(r.id)} onToggleSelect={toggleSelection} onTogglePin={togglePin} usage={usageData ? usageOf(r.id) : null} onToggleRecord={(idea) => void toggleRecord(idea)} onEditCollections={(idea) => setCollectionTarget({ ids: [idea.id], label: idea.title })} onAddToProject={(idea) => void openAddToProject(idea)} onDelete={(idea) => void deleteIdea(idea)} onEditGame={setEditingGame} onQuickView={setPreviewIdea} onRemoveFromGroup={groupId && loadedGroupId === groupId ? removeIdeaFromGroup : undefined} groupName={activeGroup?.name} removingFromGroup={removingGroupItems.has(`${groupId}:${r.id}`)} />
               ))}
             </ul>
           )}
