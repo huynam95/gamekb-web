@@ -61,6 +61,8 @@ export default function MissionsPage() {
   /** Facts of the game family, tagged with which family they were loaded for. */
   const [factsState, setFactsState] = useState<{ key: string; rows: MissionFact[] }>({ key: "", rows: [] });
   const [filter, setFilter] = useState<Filter>("all");
+  /** Chapter in focus ("" = the first chapter, "all" = every chapter). */
+  const [chapterChoice, setChapterChoice] = useState("");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Set<number>>(() => new Set());
   const [selected, setSelected] = useState<number[]>([]);
@@ -134,6 +136,7 @@ export default function MissionsPage() {
 
   const chooseGame = (id: number) => {
     setGameId(id);
+    setChapterChoice("");
     setSelected([]);
     setOpen(new Set());
     try { localStorage.setItem(GAME_KEY, String(id)); } catch { /* private mode */ }
@@ -154,13 +157,18 @@ export default function MissionsPage() {
   const isUsed = (id: number) => (usageData ? usageOf(id).total > 0 : false);
   const unusedOf = (missionId: number) => (factsByMission.get(missionId) ?? []).filter((fact) => !isUsed(fact.id));
 
-  const covered = gameMissions.filter((mission) => factsByMission.has(mission.id)).length;
-  const withUnused = gameMissions.filter((mission) => unusedOf(mission.id).length > 0).length;
-  const linkedFacts = [...factsByMission.values()].reduce((sum, list) => sum + list.length, 0);
+  // Work one chapter at a time: stats, the list and "1 fact per mission" follow the chapter in focus.
+  const chapterOf = (mission: Mission) => mission.chapter?.trim() || "Missions";
+  const chapters = groupByChapter(gameMissions).map((group) => group.chapter);
+  const activeChapter = chapterChoice === "all" ? null : chapters.includes(chapterChoice) ? chapterChoice : chapters[0] ?? null;
+  const scope = activeChapter ? gameMissions.filter((mission) => chapterOf(mission) === activeChapter) : gameMissions;
+  const covered = scope.filter((mission) => factsByMission.has(mission.id)).length;
+  const withUnused = scope.filter((mission) => unusedOf(mission.id).length > 0).length;
+  const linkedFacts = scope.reduce((sum, mission) => sum + (factsByMission.get(mission.id)?.length ?? 0), 0);
   const unlinkedFacts = facts.filter((fact) => fact.mission_id == null).length;
 
   const q = query.trim().toLowerCase();
-  const visible = gameMissions.filter((mission) => {
+  const visible = scope.filter((mission) => {
     if (filter === "empty" && factsByMission.has(mission.id)) return false;
     if (filter === "unused" && unusedOf(mission.id).length === 0) return false;
     if (!q) return true;
@@ -177,7 +185,7 @@ export default function MissionsPage() {
 
   /** One unused fact per mission, in story order: the start of a "1 fact about every mission" video. */
   const pickOnePerMission = () => {
-    const picks = gameMissions.map((mission) => unusedOf(mission.id)[0]?.id).filter((id): id is number => id != null);
+    const picks = scope.map((mission) => unusedOf(mission.id)[0]?.id).filter((id): id is number => id != null);
     setSelected(picks);
     if (!picks.length) notifyError("No mission has an unused fact yet.", "Nothing to pick");
     else success(`${picks.length} facts picked: the first unused fact of each mission. Swap any of them before making the video.`, "Picked");
@@ -230,7 +238,7 @@ export default function MissionsPage() {
     if (error) { notifyError(error.message, "Mission not renamed"); void refreshMissions(); }
   };
 
-  const percent = gameMissions.length ? Math.round((covered / gameMissions.length) * 100) : 0;
+  const percent = scope.length ? Math.round((covered / scope.length) * 100) : 0;
   const selectedSet = new Set(selected);
 
   return (
@@ -308,13 +316,14 @@ export default function MissionsPage() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate text-lg font-black text-fg">{game.title}</h2>
+                    {activeChapter && <p className="truncate text-xs font-bold uppercase tracking-wide text-pink-600 dark:text-pink-300">{activeChapter}</p>}
                     {gameMissions.length > 0 ? (
                       <>
-                        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-surface-sunken" role="progressbar" aria-valuenow={covered} aria-valuemin={0} aria-valuemax={gameMissions.length} aria-label="Missions with at least one fact">
+                        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-surface-sunken" role="progressbar" aria-valuenow={covered} aria-valuemin={0} aria-valuemax={scope.length} aria-label="Missions with at least one fact">
                           <div className="h-full rounded-full bg-gradient-to-r from-pink-500 to-orange-400 transition-all" style={{ width: `${percent}%` }} />
                         </div>
                         <p className="mt-1.5 text-xs font-medium text-fg-3 tabular-nums">
-                          <span className="font-bold text-fg">{covered}/{gameMissions.length}</span> missions have facts · {linkedFacts} facts linked · {withUnused} missions with unused facts
+                          <span className="font-bold text-fg">{covered}/{scope.length}</span> missions have facts · {linkedFacts} facts linked · {withUnused} missions with unused facts
                           {unlinkedFacts > 0 && <> · <span className="text-amber-700 dark:text-amber-300">{unlinkedFacts} facts without a mission</span></>}
                         </p>
                       </>
@@ -327,7 +336,7 @@ export default function MissionsPage() {
                       <ListBulletIcon className="h-4 w-4" /> {gameMissions.length ? "Edit list" : "Add mission list"}
                     </Button>
                     {gameMissions.length > 0 && (
-                      <Button variant="accent" size="sm" onClick={pickOnePerMission} title="Select the first unused fact of every mission">
+                      <Button variant="accent" size="sm" onClick={pickOnePerMission} title={activeChapter ? `Select the first unused fact of every mission in ${activeChapter}` : "Select the first unused fact of every mission"}>
                         <SparklesIcon className="h-4 w-4" /> 1 fact per mission
                       </Button>
                     )}
@@ -337,6 +346,28 @@ export default function MissionsPage() {
 
               {gameMissions.length > 0 && (
                 <>
+                  {chapters.length > 1 && (
+                    <div className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Chapter">
+                      {chapters.map((chapter) => {
+                        const inChapter = gameMissions.filter((mission) => chapterOf(mission) === chapter);
+                        const done = inChapter.filter((mission) => factsByMission.has(mission.id)).length;
+                        const active = chapter === activeChapter;
+                        const [label, subtitle] = chapter.split(/:\s*/, 2);
+                        return (
+                          <button key={chapter} type="button" role="tab" aria-selected={active} onClick={() => { setChapterChoice(chapter); setOpen(new Set()); }} title={chapter}
+                            className={`flex shrink-0 cursor-pointer flex-col items-start rounded-2xl border px-3.5 py-2 text-left transition ${active ? "border-transparent bg-gradient-to-r from-pink-500 to-orange-400 text-white shadow-md shadow-pink-500/20" : "border-line bg-surface text-fg-2 hover:bg-surface-hover"}`}>
+                            <span className="text-xs font-black">{label}</span>
+                            <span className={`max-w-[11rem] truncate text-[11px] font-medium ${active ? "text-white/85" : "text-fg-4"}`}>{subtitle ? `${subtitle} · ` : ""}{done}/{inChapter.length}</span>
+                          </button>
+                        );
+                      })}
+                      <button type="button" role="tab" aria-selected={activeChapter === null} onClick={() => { setChapterChoice("all"); setOpen(new Set()); }}
+                        className={`flex shrink-0 cursor-pointer flex-col items-start justify-center rounded-2xl border px-3.5 py-2 text-xs font-black transition ${activeChapter === null ? "border-transparent bg-slate-900 text-white dark:bg-white dark:text-slate-950" : "border-line bg-surface text-fg-3 hover:bg-surface-hover"}`}>
+                        All chapters
+                        <span className="text-[11px] font-medium opacity-70">{gameMissions.length} missions</span>
+                      </button>
+                    </div>
+                  )}
                   <div className="mb-3 flex flex-wrap items-center gap-2">
                     <div className="relative min-w-0 flex-[1_1_14rem]">
                       <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-4" />
