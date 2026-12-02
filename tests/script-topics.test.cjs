@@ -111,6 +111,16 @@ test("manual projects start with an editable blank draft and a separate topic fi
   assert.equal(projects[1].content, "");
   assert.equal(projects[1].status, "Draft");
   assert.deepEqual(projects[1].assets, []);
+  assert.equal(projects[1].platform, "YouTube Shorts");
+});
+
+test("the Long Projects tab creates long projects, and unknown platforms fall back to Shorts", async () => {
+  const { create, projects } = setup();
+  const post = (body) => create(new Request("https://gamekb.test/api/scripts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  assert.equal((await post({ platform: "YouTube" })).status, 201);
+  assert.equal(projects[1].platform, "YouTube");
+  assert.equal((await post({ platform: "TikTok" })).status, 201);
+  assert.equal(projects[2].platform, "YouTube Shorts");
 });
 
 test("database failures do not report success or change project content", async () => {

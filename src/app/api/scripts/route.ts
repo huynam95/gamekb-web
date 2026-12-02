@@ -4,10 +4,11 @@ import { getAdminSupabase, requireAdminSession } from "@/lib/serverSupabase";
 /** Only these platforms can be chosen when creating a project (Short vs Long Projects). */
 const PLATFORMS = new Set(["YouTube Shorts", "YouTube"]);
 
-export async function POST(request: Request) {
+export async function POST(request?: Request) {
   if (!(await requireAdminSession())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    const body = (await request.json().catch(() => ({}))) as { platform?: unknown };
+    // No body (or not JSON) means a Short Project, as before.
+    const body = ((await request?.json().catch(() => null)) ?? {}) as { platform?: unknown };
     const platform = typeof body.platform === "string" && PLATFORMS.has(body.platform) ? body.platform : "YouTube Shorts";
     const { data, error } = await getAdminSupabase().from("scripts").insert({
       title: "Untitled project",
