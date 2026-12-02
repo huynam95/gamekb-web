@@ -21,6 +21,11 @@ test("mission lists are read with chapters, numbering, roles and optional marker
   ]);
 });
 
+test("a Prologue mission right under a chapter heading stays a mission", () => {
+  const parsed = plain(lib.parseMissionList("Chapter 1: Just Like Paradise\nPrologue\nGone Fishing\n\nEpilogue\nThe End"));
+  assert.deepEqual(parsed.map((m) => [m.chapter, m.name]), [["Chapter 1: Just Like Paradise", "Prologue"], ["Chapter 1: Just Like Paradise", "Gone Fishing"], ["Epilogue", "The End"]]);
+});
+
 test("the saved list round-trips through text", () => {
   const missions = [
     { id: 1, game_id: 9, chapter: "Prologue", position: 1, name: "A", protagonist: "both", optional: false, notes: null },

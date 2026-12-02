@@ -85,7 +85,8 @@ const PROTAGONIST = /\s*[[(](jason|lucia|both|jason\s*(?:&|and|\+)\s*lucia)[\])]
 const OPTIONAL = /\s*[[(]optional[\])]\s*/i;
 
 /**
- * One mission per line; "Prologue" / "Chapter 1: …" lines start a chapter.
+ * One mission per line; "Prologue" / "Chapter 1: …" lines start a chapter (a
+ * "Prologue" line right under a chapter heading is that chapter's first mission).
  * Numbering, bullets and "(22 missions)" counts are ignored. "(Optional)" and
  * "[Jason]" / "[Lucia]" / "[Both]" markers are understood.
  */
@@ -96,7 +97,9 @@ export function parseMissionList(text: string): ParsedMission[] {
     let line = raw.replace(/ /g, " ").trim();
     if (!line) continue;
     line = line.replace(/^[-*•–]\s*/, "").replace(/\*\*/g, "").trim();
-    if (CHAPTER_LINE.test(line)) {
+    // "Chapter 1" followed by a "Prologue" line: that Prologue is the chapter's first mission.
+    const missionNamedLikeChapter = /^(prologue|epilogue)$/i.test(line) && chapter != null && !result.some((item) => item.chapter === chapter);
+    if (CHAPTER_LINE.test(line) && !missionNamedLikeChapter) {
       chapter = line.replace(/^#+\s*/, "").replace(/\s*[([]\d+\s+missions?[)\]]\s*$/i, "").trim();
       continue;
     }
