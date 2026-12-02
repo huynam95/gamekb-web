@@ -5,7 +5,8 @@ import { supabase } from "@/lib/supabaseClient";
 
 /* ================= TYPES (shared with /api/usage) ================= */
 
-export type VideoKind = "short";
+/** Short Projects vs Long Projects (scripts.platform, see src/lib/projectKinds.ts). */
+export type VideoKind = "short" | "long";
 
 export type UsageVideo = {
   kind: VideoKind;
@@ -31,9 +32,12 @@ export type IdeaUsage = {
   videos: UsageVideo[];
   total: number;
   published: number;
+  /** How many Short Projects / Long Projects the idea is in. */
+  short: number;
+  long: number;
 };
 
-const EMPTY_USAGE: IdeaUsage = { videos: [], total: 0, published: 0 };
+const EMPTY_USAGE: IdeaUsage = { videos: [], total: 0, published: 0, short: 0, long: 0 };
 
 /* ================= LOADING (one request shared by every component) ================= */
 
@@ -76,10 +80,11 @@ export function buildUsageIndex(data: UsagePayload | null) {
   for (const link of data.links) {
     const video = videoByKey.get(`${link.kind}:${link.video_id}`);
     if (!video) continue;
-    const entry = byIdea.get(link.detail_id) ?? { videos: [], total: 0, published: 0 };
+    const entry = byIdea.get(link.detail_id) ?? { videos: [], total: 0, published: 0, short: 0, long: 0 };
     if (entry.videos.some((v) => v.kind === video.kind && v.id === video.id)) continue;
     entry.videos.push(video);
     entry.total += 1;
+    if (video.kind === "long") entry.long += 1; else entry.short += 1;
     if (video.published) entry.published += 1;
     byIdea.set(link.detail_id, entry);
   }
@@ -134,7 +139,7 @@ export function formatCount(value: number | null | undefined) {
 }
 
 export function videoHref(video: Pick<UsageVideo, "kind" | "id">) {
-  return `/scripts?open=${video.id}`;
+  return `${video.kind === "long" ? "/long-projects" : "/scripts"}?open=${video.id}`;
 }
 
 export function statusDot(video: Pick<UsageVideo, "status" | "published">) {

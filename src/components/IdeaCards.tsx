@@ -557,7 +557,7 @@ export function IdeaItem({
   /** Story mission the fact happens in, shown next to the game name. */
   mission?: { position: number; name: string } | null;
   /** How many videos already use this idea. */
-  usage?: { total: number; published: number } | null;
+  usage?: { total: number; published: number; short: number; long: number } | null;
   onEditGame: (game: Game) => void;
   onQuickView: (idea: DetailRow) => void;
   onRemoveFromGroup?: (idea: DetailRow) => void;
@@ -577,18 +577,22 @@ export function IdeaItem({
         <CoverBackdrop src={game?.cover_url} alt="" imageClassName="opacity-60" priority={priority} />
       </div>
       <div className={`absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-900/60 to-transparent ${isSelected ? "opacity-90 bg-blue-900/20" : ""}`} />
-      {/* Usage sits apart from the tags: a solid corner label plus an edge stripe, so used ideas stand out at a glance. */}
-      {usage && usage.total > 0 && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 z-20 w-1.5 bg-amber-400" />}
+      {/* Usage sits apart from the tags: a solid corner label plus an edge stripe, so used ideas stand out at a glance.
+          Shorts (amber) and Long videos (violet) are counted separately: an idea used in a Short is still fresh for a Long video. */}
+      {usage && usage.total > 0 && (
+        <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 left-0 z-20 w-1.5 ${usage.short > 0 && usage.long > 0 ? "bg-gradient-to-b from-violet-500 to-amber-400" : usage.long > 0 ? "bg-violet-500" : "bg-amber-400"}`} />
+      )}
       {usage && (usage.total > 0 || isSelectMode) && (
         <span
           className={`pointer-events-none absolute top-3.5 z-30 inline-flex h-7 items-stretch overflow-hidden rounded-lg text-[11px] font-black uppercase tracking-wide tabular-nums shadow-lg shadow-black/40 ${isSelectMode || onRemoveFromGroup ? "left-16" : "left-4"}`}
-          title={usage.total === 0 ? "Not used in any video yet" : `Used in ${usage.total} video${usage.total === 1 ? "" : "s"}${usage.published ? ` · ${usage.published} published` : ""}`}
+          title={usage.total === 0 ? "Not used in any video yet" : [usage.short ? `In ${usage.short} Short Project${usage.short === 1 ? "" : "s"}` : "", usage.long ? `In ${usage.long} Long Project${usage.long === 1 ? "" : "s"}` : "", usage.published ? `${usage.published} published` : ""].filter(Boolean).join(" · ")}
         >
           {usage.total === 0 ? (
             <span className="inline-flex items-center gap-1 bg-emerald-500 px-2 text-white"><SparklesIcon className="h-3.5 w-3.5" aria-hidden="true" /> New</span>
           ) : (
             <>
-              <span className="inline-flex items-center gap-1 bg-amber-400 px-2 text-slate-950"><FilmIcon className="h-3.5 w-3.5" aria-hidden="true" /> Used {usage.total}×</span>
+              {usage.short > 0 && <span className="inline-flex items-center gap-1 bg-amber-400 px-2 text-slate-950"><FilmIcon className="h-3.5 w-3.5" aria-hidden="true" /> Short {usage.short}×</span>}
+              {usage.long > 0 && <span className="inline-flex items-center gap-1 bg-violet-600 px-2 text-white"><FilmIcon className="h-3.5 w-3.5" aria-hidden="true" /> Long {usage.long}×</span>}
               {usage.published > 0 && <span className="inline-flex items-center bg-emerald-500 px-2 text-white">{usage.published} published</span>}
             </>
           )}

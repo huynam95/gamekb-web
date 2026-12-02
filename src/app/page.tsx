@@ -174,12 +174,15 @@ const TYPE_FILTER_OPTIONS: DropdownOption<string>[] = [
   })),
 ];
 
-type UsageFilter = "" | "unused" | "used" | "published";
+type UsageFilter = "" | "unused" | "used" | "short" | "long" | "no_long" | "published";
 
 const USAGE_FILTER_OPTIONS: DropdownOption<UsageFilter>[] = [
   { value: "", label: "Any usage", Icon: FilmIcon },
   { value: "unused", label: "Not used yet" },
   { value: "used", label: "Used in a video" },
+  { value: "short", label: "Used in a Short" },
+  { value: "long", label: "Used in a Long video" },
+  { value: "no_long", label: "Not in a Long video yet" },
   { value: "published", label: "In a published video" },
 ];
 
@@ -876,14 +879,20 @@ export default function Home() {
     if (usageFilter) {
       const usage = buildUsageIndex(await loadUsage());
       usageIds = Array.from(usage.entries())
-        .filter(([, entry]) => (usageFilter === "published" ? entry.published > 0 : entry.total > 0))
+        .filter(([, entry]) => (
+          usageFilter === "published" ? entry.published > 0
+            : usageFilter === "short" ? entry.short > 0
+              : usageFilter === "long" || usageFilter === "no_long" ? entry.long > 0
+                : entry.total > 0
+        ))
         .map(([id]) => id);
-      if (usageFilter !== "unused" && usageIds.length === 0) return { kind: "empty" };
+      if (usageFilter !== "unused" && usageFilter !== "no_long" && usageIds.length === 0) return { kind: "empty" };
     }
 
     const applyFilters = (query: any) => {
       let nextQuery = query;
-      if (usageIds && usageFilter === "unused") { if (usageIds.length) nextQuery = nextQuery.not("id", "in", `(${usageIds.join(",")})`); }
+      // "Not used yet" / "Not in a Long video yet" exclude the matching ids.
+      if (usageIds && (usageFilter === "unused" || usageFilter === "no_long")) { if (usageIds.length) nextQuery = nextQuery.not("id", "in", `(${usageIds.join(",")})`); }
       else if (usageIds) nextQuery = nextQuery.in("id", usageIds);
       if (groupDetailIds) nextQuery = nextQuery.in("id", groupDetailIds);
       if (gameId) nextQuery = nextQuery.eq("game_id", gameId);
@@ -1229,10 +1238,11 @@ export default function Home() {
   /** Delete an idea for good, straight from its card (same as Delete on the idea page). */
   async function deleteIdea(idea: DetailRow) {
     const used = usageData ? usageOf(idea.id).total : 0;
+    const usedLong = usageData ? usageOf(idea.id).long : 0;
     const ok = await confirmNotice({
       kind: "warning",
       title: "Delete idea?",
-      message: `"${idea.title}" will be deleted with its clips and sources.${used > 0 ? ` It is used in ${used} video${used === 1 ? "" : "s"} and will be removed from ${used === 1 ? "that project" : "those projects"}.` : ""} This cannot be undone.`,
+      message: `"${idea.title}" will be deleted with its clips and sources.${used > 0 ? ` It is used in ${used} video${used === 1 ? "" : "s"}${usedLong ? ` (${usedLong} long)` : ""} and will be removed from ${used === 1 ? "that project" : "those projects"}.` : ""} This cannot be undone.`,
       confirmText: "Delete",
     });
     if (!ok) return;
@@ -1529,7 +1539,7 @@ export default function Home() {
                               const used = usageOf(idea.id);
                               return (
                                 <span className={`shrink-0 rounded px-1 font-semibold ${used.total === 0 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : used.published ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" : "bg-surface-sunken text-fg-3"}`}>
-                                  {used.total === 0 ? "Not used yet" : `Used ${used.total}×${used.published ? ` · ${used.published} published` : ""}`}
+                                  {used.total === 0 ? "Not used yet" : [used.short ? `Short ${used.short}×` : "", used.long ? `Long ${used.long}×` : "", used.published ? `${used.published} published` : ""].filter(Boolean).join(" · ")}
                                 </span>
                               );
                             })()}

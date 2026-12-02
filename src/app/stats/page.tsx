@@ -253,8 +253,8 @@ export default function StatsPage() {
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Tile label="Ideas used in a Short" value={`${stats.used}`} sub={`${totalIdeas ? Math.round((stats.used / totalIdeas) * 100) : 0}% of ${totalIdeas} ideas`} />
                 <Tile label="Fresh ideas" value={formatCount(stats.fresh)} sub="Never used yet" />
-                <Tile label="Short Projects" value={`${stats.videos.length}`} sub={`${stats.videos.length - stats.published} in progress`} />
-                <Tile label="Published Shorts" value={`${stats.published}`} sub={`${stats.videos.length ? Math.round((stats.published / stats.videos.length) * 100) : 0}% of Short Projects`} />
+                <Tile label="Projects" value={`${stats.videos.length}`} sub={`${stats.videos.filter((v) => v.kind === "short").length} short · ${stats.videos.filter((v) => v.kind === "long").length} long · ${stats.videos.length - stats.published} in progress`} />
+                <Tile label="Published" value={`${stats.published}`} sub={`${stats.videos.length ? Math.round((stats.published / stats.videos.length) * 100) : 0}% of all projects`} />
               </div>
 
               <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">

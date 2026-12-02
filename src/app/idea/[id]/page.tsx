@@ -909,8 +909,8 @@ export default function IdeaDetailPage() {
                   <p className="text-sm text-fg-3"><span className="font-semibold text-emerald-600 dark:text-emerald-300">Fresh idea</span> — not used in any video yet.</p>
                 ) : (
                   <>
-                    <dl className="mb-3 grid grid-cols-2 gap-2 text-center">
-                      {[["Videos", String(usage.total)], ["Published", String(usage.published)]].map(([label, value]) => (
+                    <dl className="mb-3 grid grid-cols-3 gap-2 text-center">
+                      {[["Shorts", String(usage.short)], ["Long", String(usage.long)], ["Published", String(usage.published)]].map(([label, value]) => (
                         <div key={label} className="rounded-xl bg-surface-muted px-1 py-2">
                           <dd className="text-lg font-black tabular-nums text-fg">{value}</dd>
                           <dt className="text-[11px] text-fg-4">{label}</dt>
@@ -923,7 +923,10 @@ export default function IdeaDetailPage() {
                           <Link href={videoHref(video)} className="flex items-center gap-2.5 rounded-xl px-2 py-2 text-sm text-fg-2 transition hover:bg-surface-sunken hover:text-fg">
                             <span className={`h-2 w-2 shrink-0 rounded-full ${statusDot(video)}`} title={video.status} />
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate font-medium">{video.title}</span>
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span className={`shrink-0 rounded px-1 py-px text-[9px] font-black uppercase tracking-wide ${video.kind === "long" ? "bg-violet-600 text-white" : "bg-amber-400 text-slate-950"}`}>{video.kind === "long" ? "Long" : "Short"}</span>
+                                <span className="truncate font-medium">{video.title}</span>
+                              </span>
                               <span className="block text-[11px] text-fg-4">
                                 {video.status}
                               </span>

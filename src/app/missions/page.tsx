@@ -62,6 +62,8 @@ export default function MissionsPage() {
   /** Facts of the game family, tagged with which family they were loaded for. */
   const [factsState, setFactsState] = useState<{ key: string; rows: MissionFact[] }>({ key: "", rows: [] });
   const [filter, setFilter] = useState<Filter>("all");
+  /** What counts as "used": only Long videos (default; a fact in a Short is still fresh for a Long video) or any video. */
+  const [freshFor, setFreshFor] = useState<"long" | "any">("long");
   /** Chapter in focus ("" = the first chapter, "all" = every chapter). */
   const [chapterChoice, setChapterChoice] = useState("");
   const [query, setQuery] = useState("");
@@ -157,7 +159,7 @@ export default function MissionsPage() {
   }, [facts, missionById]);
   const factCountByMission = useMemo(() => new Map([...factsByMission].map(([id, list]) => [id, list.length])), [factsByMission]);
 
-  const isUsed = (id: number) => (usageData ? usageOf(id).total > 0 : false);
+  const isUsed = (id: number) => (usageData ? (freshFor === "long" ? usageOf(id).long : usageOf(id).total) > 0 : false);
   const unusedOf = (missionId: number) => (factsByMission.get(missionId) ?? []).filter((fact) => !isUsed(fact.id));
 
   // Work one chapter at a time: stats, the list and "1 fact per mission" follow the chapter in focus.
@@ -190,8 +192,9 @@ export default function MissionsPage() {
   const pickOnePerMission = () => {
     const picks = scope.map((mission) => unusedOf(mission.id)[0]?.id).filter((id): id is number => id != null);
     setSelected(picks);
-    if (!picks.length) notifyError("No mission has an unused fact yet.", "Nothing to pick");
-    else success(`${picks.length} facts picked: the first unused fact of each mission. Swap any of them before making the video.`, "Picked");
+    const rule = freshFor === "long" ? "not yet in a Long video" : "not in any video";
+    if (!picks.length) notifyError(`No mission has a fact that is ${rule}.`, "Nothing to pick");
+    else success(`${picks.length} facts picked: the first fact of each mission that is ${rule}. Swap any of them before making the video.`, "Picked");
   };
 
   // Selected facts in story order (mission, then the order they were picked).
@@ -327,7 +330,7 @@ export default function MissionsPage() {
                           <div className="h-full rounded-full bg-gradient-to-r from-pink-500 to-orange-400 transition-all" style={{ width: `${percent}%` }} />
                         </div>
                         <p className="mt-1.5 text-xs font-medium text-fg-3 tabular-nums">
-                          <span className="font-bold text-fg">{covered}/{scope.length}</span> missions have facts · {linkedFacts} facts linked · {withUnused} missions with unused facts
+                          <span className="font-bold text-fg">{covered}/{scope.length}</span> missions have facts · {linkedFacts} facts linked · {withUnused} missions with fresh facts{freshFor === "long" ? " for a Long video" : ""}
                           {unlinkedFacts > 0 && <> · <span className="text-amber-700 dark:text-amber-300">{unlinkedFacts} facts without a mission</span></>}
                         </p>
                       </>
@@ -340,7 +343,7 @@ export default function MissionsPage() {
                       <ListBulletIcon className="h-4 w-4" /> {gameMissions.length ? "Edit list" : "Add mission list"}
                     </Button>
                     {gameMissions.length > 0 && (
-                      <Button variant="accent" size="sm" onClick={pickOnePerMission} title={activeChapter ? `Select the first unused fact of every mission in ${activeChapter}` : "Select the first unused fact of every mission"}>
+                      <Button variant="accent" size="sm" onClick={pickOnePerMission} title={`Select the first fresh fact (${freshFor === "long" ? "not yet in a Long video" : "not in any video"}) of every mission${activeChapter ? ` in ${activeChapter}` : ""}`}>
                         <SparklesIcon className="h-4 w-4" /> 1 fact per mission
                       </Button>
                     )}
@@ -378,8 +381,14 @@ export default function MissionsPage() {
                       <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a mission or fact…" className="pl-9" aria-label="Find a mission or fact" />
                     </div>
                     <div className="flex rounded-xl bg-surface-sunken p-1 text-xs font-semibold" role="group" aria-label="Show">
-                      {([["all", "All"], ["empty", "No facts"], ["unused", "Has unused"]] as const).map(([key, label]) => (
+                      {([["all", "All"], ["empty", "No facts"], ["unused", "Has fresh"]] as const).map(([key, label]) => (
                         <button key={key} type="button" onClick={() => setFilter(key)} aria-pressed={filter === key} className={`h-8 cursor-pointer rounded-lg px-3 transition ${filter === key ? "bg-surface text-fg shadow-sm" : "text-fg-3 hover:text-fg"}`}>{label}</button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1 rounded-xl bg-surface-sunken p-1 text-xs font-semibold" role="group" aria-label="Fresh means">
+                      <span className="pl-2 pr-1 text-fg-4" title="Which videos make a fact count as used">Fresh for</span>
+                      {([["long", "Long videos"], ["any", "Any video"]] as const).map(([key, label]) => (
+                        <button key={key} type="button" onClick={() => setFreshFor(key)} aria-pressed={freshFor === key} className={`h-8 cursor-pointer rounded-lg px-3 transition ${freshFor === key ? "bg-surface text-fg shadow-sm" : "text-fg-3 hover:text-fg"}`}>{label}</button>
                       ))}
                     </div>
                     <button type="button" onClick={() => setOpen(open.size ? new Set() : new Set(visible.map((mission) => mission.id)))} className="h-9 cursor-pointer rounded-xl px-3 text-xs font-semibold text-fg-3 hover:bg-surface-sunken hover:text-fg">
@@ -420,7 +429,7 @@ export default function MissionsPage() {
                                           ) : (
                                             <>
                                               <span className="text-fg-3">{missionFacts.length} fact{missionFacts.length === 1 ? "" : "s"}</span>
-                                              {usageData && <span className={unused ? "text-emerald-700 dark:text-emerald-300" : "text-fg-4"}>· {unused ? `${unused} unused` : "all used"}</span>}
+                                              {usageData && <span className={unused ? "text-emerald-700 dark:text-emerald-300" : "text-fg-4"}>· {unused ? `${unused} fresh` : freshFor === "long" ? "all in Long videos" : "all used"}</span>}
                                               {picked > 0 && <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-white">{picked} picked</span>}
                                             </>
                                           )}
@@ -451,11 +460,15 @@ export default function MissionsPage() {
                                                   {fact.description && <p className="mt-0.5 line-clamp-2 text-xs text-fg-3">{fact.description}</p>}
                                                   <div className="mt-1 flex flex-wrap items-center gap-2">
                                                     <TypeLabel typeKey={fact.detail_type} className="text-[11px] text-fg-4" />
-                                                    {usage && (usage.total > 0 ? (
-                                                      <span className="inline-flex items-center gap-1 rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black uppercase text-slate-950" title={usage.videos.map((video) => video.title).join(" · ")}><FilmIcon className="h-3 w-3" /> Used {usage.total}×</span>
-                                                    ) : (
-                                                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200">Unused</span>
-                                                    ))}
+                                                    {usage && usage.short > 0 && (
+                                                      <span className="inline-flex items-center gap-1 rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black uppercase text-slate-950" title={usage.videos.filter((video) => video.kind === "short").map((video) => video.title).join(" · ")}><FilmIcon className="h-3 w-3" /> Short {usage.short}×</span>
+                                                    )}
+                                                    {usage && usage.long > 0 && (
+                                                      <span className="inline-flex items-center gap-1 rounded bg-violet-600 px-1.5 py-0.5 text-[10px] font-black uppercase text-white" title={usage.videos.filter((video) => video.kind === "long").map((video) => video.title).join(" · ")}><FilmIcon className="h-3 w-3" /> Long {usage.long}×</span>
+                                                    )}
+                                                    {usage && !isUsed(fact.id) && (
+                                                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200" title={freshFor === "long" ? "Not in any Long video yet" : "Not in any video yet"}>Fresh</span>
+                                                    )}
                                                   </div>
                                                 </div>
                                                 <button type="button" onClick={() => void unlink(fact)} className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-fg-4 hover:bg-surface-sunken hover:text-fg" title="Remove from this mission (the fact stays in your library)" aria-label={`Remove ${fact.title} from ${mission.name}`}>
