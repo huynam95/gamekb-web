@@ -13,6 +13,7 @@ import {
   PuzzlePieceIcon,
 } from "@heroicons/react/24/outline";
 import { supabase } from "@/lib/supabaseClient";
+import { projectKind } from "@/lib/projectKinds";
 import { useNotifications } from "@/components/NotificationCenter";
 import { buildScriptGuide } from "@/lib/scriptGuide";
 import { getScriptTopicValue } from "@/lib/scriptTopics";
@@ -51,6 +52,7 @@ type ScriptRow = {
   assets: ScriptAsset[] | null;
   content: string | null;
   created_at: string | null;
+  platform?: string | null;
 };
 
 type ProjectSummary = {
@@ -210,7 +212,7 @@ export function AddToScriptModal({
     let active = true;
     supabase
       .from("scripts")
-      .select("id,title,status,topic,description,tags,hashtags,assets,content,created_at")
+      .select("id,title,status,topic,description,tags,hashtags,assets,content,created_at,platform")
       .order("id", { ascending: false })
       .then(({ data, error }) => {
         if (!active) return;
@@ -435,7 +437,7 @@ export function AddToScriptModal({
                             <TopicTile topic={s.topic} />
                             <span className="min-w-0 flex-1">
                               <span className="flex items-start justify-between gap-2">
-                                <span className="line-clamp-2 text-sm font-semibold leading-5 text-fg">{s.script.title}</span>
+                                <span className="line-clamp-2 text-sm font-semibold leading-5 text-fg">{projectKind(s.script) === "long" && <span className="mr-1.5 inline-flex h-5 items-center rounded bg-violet-600 px-1.5 align-[1px] text-[10px] font-black uppercase tracking-wide text-white">Long</span>}{s.script.title}</span>
                                 <StatusPill status={s.script.status} />
                               </span>
                               <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fg-3">

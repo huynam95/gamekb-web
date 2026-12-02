@@ -696,7 +696,7 @@ export function IdeaItem({
             </button>
           )}
           {onAddToProject && (
-            <button onClick={(event) => { event.stopPropagation(); event.preventDefault(); onAddToProject(r); }} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white shadow-lg backdrop-blur-md transition-colors duration-150 hover:bg-blue-600" type="button" aria-label={`Add ${r.title} to a Short Project`} title="Add to a Short Project">
+            <button onClick={(event) => { event.stopPropagation(); event.preventDefault(); onAddToProject(r); }} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white shadow-lg backdrop-blur-md transition-colors duration-150 hover:bg-blue-600" type="button" aria-label={`Add ${r.title} to a project`} title="Add to a Short or Long Project">
               <DocumentPlusIcon className="h-4 w-4" />
             </button>
           )}

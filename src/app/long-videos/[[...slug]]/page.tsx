@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-// Long videos were removed (the channel focuses on Shorts); old links land on Short Projects.
+// Old long-video links land on Long Projects.
 export default function LongVideosRemoved() {
-  redirect("/scripts");
+  redirect("/long-projects");
 }

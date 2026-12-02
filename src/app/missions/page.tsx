@@ -38,6 +38,7 @@ import {
   type Mission,
 } from "@/lib/missions";
 import type { DetailRow, Game, ScriptProject } from "@/types/gamekb";
+import { LONG_PLATFORM, SHORTS_PLATFORM, type ProjectKind } from "@/lib/projectKinds";
 
 const GTA6_TITLE = /^(gta|grand theft auto)\s*(vi|6)\b/i;
 const GAME_KEY = "ninjaplay-missions-game";
@@ -70,6 +71,8 @@ export default function MissionsPage() {
   const [linking, setLinking] = useState<Mission | null>(null);
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [scriptIdeas, setScriptIdeas] = useState<DetailRow[] | null>(null);
+  /** Which kind of project the editor below creates. */
+  const [newKind, setNewKind] = useState<ProjectKind>("short");
   const [addingToProject, setAddingToProject] = useState(false);
 
   const refreshMissions = useCallback(async () => {
@@ -201,7 +204,8 @@ export default function MissionsPage() {
       .map((item) => item.fact!);
   }, [selected, facts, missionById]);
 
-  const openNewProject = async () => {
+  const openNewProject = async (kind: ProjectKind) => {
+    setNewKind(kind);
     const ids = orderedSelection.map((fact) => fact.id);
     const { data, error } = await supabase.from("details").select("*, footage(id, file_path, title, channel_name)").in("id", ids);
     if (error) { notifyError(error.message, "Could not load facts"); return; }
@@ -210,11 +214,11 @@ export default function MissionsPage() {
   };
 
   const saveNewProject = async (payload: Partial<ScriptProject>) => {
-    const { data, error } = await supabase.from("scripts").insert(payload).select("id").single();
+    const { data, error } = await supabase.from("scripts").insert({ ...payload, platform: newKind === "long" ? LONG_PLATFORM : SHORTS_PLATFORM }).select("id").single();
     if (error) { notifyError(error.message, "Project not saved"); return; }
     if (data && scriptIdeas) await linkIdeasToScript((data as { id: number }).id, scriptIdeas.map((idea) => idea.id));
     invalidateUsage();
-    success("Short Project created. Its facts now count as used.", "Project saved");
+    success(`${newKind === "long" ? "Long" : "Short"} Project created. Its facts now count as used.`, "Project saved");
     setScriptIdeas(null);
     setSelected([]);
   };
@@ -498,7 +502,8 @@ export default function MissionsPage() {
             </p>
             <Button variant="ghost" size="sm" onClick={() => setSelected([])}>Clear</Button>
             <Button variant="secondary" size="sm" onClick={() => setAddingToProject(true)}><DocumentPlusIcon className="h-4 w-4" /> Add to project</Button>
-            <Button variant="accent" size="sm" onClick={() => void openNewProject()}><PlayCircleIcon className="h-4 w-4" /> New Short Project</Button>
+            <Button variant="secondary" size="sm" onClick={() => void openNewProject("long")}><FilmIcon className="h-4 w-4" /> New Long Project</Button>
+            <Button variant="accent" size="sm" onClick={() => void openNewProject("short")}><PlayCircleIcon className="h-4 w-4" /> New Short Project</Button>
           </div>
         </div>
       )}
