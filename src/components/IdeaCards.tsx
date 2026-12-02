@@ -531,6 +531,7 @@ export function IdeaItem({
   onEditCollections,
   onAddToProject,
   onDelete,
+  mission,
   usage,
   onEditGame,
   onQuickView,
@@ -553,6 +554,8 @@ export function IdeaItem({
   onAddToProject?: (idea: DetailRow) => void;
   /** Delete the idea (asks first). */
   onDelete?: (idea: DetailRow) => void;
+  /** Story mission the fact happens in, shown next to the game name. */
+  mission?: { position: number; name: string } | null;
   /** How many videos already use this idea. */
   usage?: { total: number; published: number } | null;
   onEditGame: (game: Game) => void;
@@ -626,7 +629,13 @@ export function IdeaItem({
       <div className={`absolute inset-0 flex flex-col justify-end p-5 ${isSelectMode ? "" : "pr-[3.25rem]"}`}>
         <div className="z-10">
           <div className="relative z-20 mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-white/65">
-            <span className="truncate max-w-[80%]">{game?.title}</span>
+            <span className={`truncate ${mission ? "max-w-[45%]" : "max-w-[80%]"}`}>{game?.title}</span>
+            {mission && (
+              <span className="inline-flex min-w-0 items-center gap-1 rounded-md bg-gradient-to-r from-pink-500/90 to-orange-400/90 px-1.5 py-px normal-case tracking-normal text-white" title={`Mission ${mission.position}: ${mission.name}`}>
+                <span className="font-black">M{mission.position}</span>
+                <span className="truncate font-semibold">{mission.name}</span>
+              </span>
+            )}
             {!isSelectMode && game && (
               <button onClick={(event) => { event.stopPropagation(); onEditGame(game); }} className="touch-reveal -my-2 cursor-pointer rounded-lg p-1 text-white/60 opacity-0 transition-opacity hover:bg-white/20 hover:text-white group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:p-2.5" type="button" aria-label={`Edit ${game.title}`} title="Edit game info">
                 <PencilSquareIcon className="h-3 w-3" />

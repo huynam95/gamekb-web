@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CoverImage, warmCoverImages } from "@/components/CoverImage";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
@@ -8,9 +9,11 @@ import { supabase } from "@/lib/supabaseClient";
 import { ACTIVE_VIDEO_THEME_STORAGE_KEY, DEFAULT_VIDEO_THEMES, VIDEO_THEMES_STORAGE_KEY, VIDEO_TOPICS_TABLE, getVideoThemeById, makeVideoThemeId, normalizeVideoTheme, parseVideoThemes, rowToVideoTheme, videoThemeToRow } from "@/lib/videoThemes";
 import type { VideoTheme } from "@/lib/videoThemes";
 import { PlayCircleIcon, StarIcon as StarSolidIcon } from "@heroicons/react/24/solid";
-import { AdjustmentsHorizontalIcon, ArrowDownIcon, BuildingOffice2Icon, ArrowPathIcon, ArrowUpIcon, CalendarDaysIcon, CheckCircleIcon, CheckIcon, ChevronDoubleLeftIcon, ChevronDoubleRightIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, FilmIcon, FolderIcon, FolderPlusIcon, MagnifyingGlassIcon, PencilSquareIcon, PlusIcon, PuzzlePieceIcon, Squares2X2Icon, TrashIcon, VideoCameraIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { AdjustmentsHorizontalIcon, ArrowDownIcon, BuildingOffice2Icon, ArrowPathIcon, ArrowUpIcon, CalendarDaysIcon, CheckCircleIcon, CheckIcon, ChevronDoubleLeftIcon, ChevronDoubleRightIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, FilmIcon, FlagIcon, FolderIcon, FolderPlusIcon, MagnifyingGlassIcon, PencilSquareIcon, PlusIcon, PuzzlePieceIcon, Squares2X2Icon, TrashIcon, VideoCameraIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { captureStatusPatch, isMissingRecordingColumns, RECORDING_SETUP_MESSAGE } from "@/lib/recording";
 import { buildUsageIndex, linkIdeasToScript, loadUsage, useIdeaUsage } from "@/lib/ideaUsage";
+import { loadMissions, missionsForGame, type Mission } from "@/lib/missions";
+import { MissionSelect, SetMissionModal } from "@/components/MissionModals";
 import { getGameStudio } from "@/lib/studios";
 import { AppSidebar } from "@/components/AppSidebar";
 import { AppPageHeader, appPageMainClass, appPageRootClass } from "@/components/AppPage";
@@ -585,6 +588,11 @@ export default function Home() {
   const [studioFilter, setStudioFilter] = useState("");
   /** Quick access: only GTA VI ideas (every GTA VI entry in the games list). */
   const [gta6Only, setGta6Only] = useState(false);
+  /** Missions of every game (empty before the missions migration). */
+  const [missions, setMissions] = useState<Mission[]>([]);
+  /** Mission filter: a mission id, "none" for facts without a mission, or "" for all. */
+  const [missionFilter, setMissionFilter] = useState<number | "none" | "">("");
+  const [settingMission, setSettingMission] = useState(false);
   const { usageOf, data: usageData } = useIdeaUsage();
   const [releaseYear, setReleaseYear] = useState<number | "" | "unknown">("");
   const [selectedThemeId, setSelectedThemeId] = useState<string | "">("");
@@ -775,7 +783,7 @@ export default function Home() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedQ, gameId, groupId, type, releaseYear, sortOrder, pinnedOnly, usageFilter, studioFilter, gta6Only]);
+  }, [debouncedQ, gameId, groupId, type, releaseYear, sortOrder, pinnedOnly, usageFilter, studioFilter, gta6Only, missionFilter]);
 
   /*
    * Page loading. Every loaded page is kept for a short while and the next page
@@ -788,18 +796,50 @@ export default function Home() {
   const gta6GameIds = gta6Games.map((game) => game.id);
   const gta6Cover = gta6Games.find((game) => game.cover_url)?.cover_url ?? null;
   const toggleGta6 = () => {
-    if (gta6Only) { setGta6Only(false); return; }
+    if (gta6Only) { setGta6Only(false); setMissionFilter(""); return; }
     if (!gta6GameIds.length) { notifyError("There is no GTA VI game in the library yet.", "GTA VI not found"); return; }
     // Start from a clean view of GTA VI: other game, studio and year filters would hide it.
     setGameId(""); setStudioFilter(""); setReleaseYear(""); setQ("");
     setGta6Only(true);
   };
-  const selectGame = (id: number | "") => { setGameId(id); if (id) setGta6Only(false); };
+  const selectGame = (id: number | "") => { setGameId(id); if (id) setGta6Only(false); setMissionFilter(""); };
+
+  useEffect(() => {
+    let active = true;
+    void loadMissions().then((result) => { if (active) setMissions(result.missions); });
+    return () => { active = false; };
+  }, []);
+  const missionById = new Map(missions.map((mission) => [mission.id, mission]));
+  // Missions of the game being browsed (GTA VI button or a picked game), for the mission filter.
+  const browsedMissions = gta6Only
+    ? gta6GameIds.map((id) => missionsForGame(id, games, missions)).find((list) => list.length) ?? []
+    : missionsForGame(gameId, games, missions);
+  // A filter for a mission of another game would hide everything: drop it.
+  const activeMissionFilter = missionFilter === "none" || browsedMissions.some((mission) => mission.id === missionFilter) ? missionFilter : "";
+  // Selected ideas can get a mission when they all share one mission list.
+  const selectedMissionList = (() => {
+    const rows = selectedIds.map((id) => selectedIdeas.find((idea) => idea.id === id) ?? ideas.find((idea) => idea.id === id));
+    if (!rows.length || rows.some((row) => !row)) return [] as Mission[];
+    const lists = rows.map((row) => missionsForGame(row!.game_id, games, missions));
+    const listGame = lists[0][0]?.game_id;
+    return listGame != null && lists.every((list) => list[0]?.game_id === listGame) ? lists[0] : [];
+  })();
+
+  async function applyMission(missionId: number | null) {
+    const ids = [...selectedIds];
+    const { error } = await supabase.from("details").update({ mission_id: missionId }).in("id", ids);
+    if (error) { notifyError(error.message, "Mission not saved"); return; }
+    patchIdeaRows(ids, { mission_id: missionId });
+    const mission = missionId != null ? missionById.get(missionId) : undefined;
+    success(mission ? `${ids.length} idea${ids.length === 1 ? "" : "s"} linked to M${mission.position} · ${mission.name}.` : `Mission removed from ${ids.length} idea${ids.length === 1 ? "" : "s"}.`, "Mission saved");
+    setSettingMission(false);
+    if (missionFilter) { pageCacheRef.current.clear(); setIdeasRevision((revision) => revision + 1); }
+  }
 
   const pageCacheRef = useRef(new Map<string, { result: IdeasPageResult; at: number }>());
   const idListCacheRef = useRef(new Map<string, { ids: number[]; total: number; at: number }>());
   const filterKey = JSON.stringify({
-    q: debouncedQ, gameId, groupId, type, releaseYear, sortOrder, pinnedOnly, usageFilter, studioFilter, gta6Only,
+    q: debouncedQ, gameId, groupId, type, releaseYear, sortOrder, pinnedOnly, usageFilter, studioFilter, gta6Only, missionFilter,
     usage: usageFilter && usageData ? usageData.links.length : 0,
     seed: sortOrder === "random" ? randomSeed : 0,
     rev: ideasRevision,
@@ -848,6 +888,8 @@ export default function Home() {
       if (groupDetailIds) nextQuery = nextQuery.in("id", groupDetailIds);
       if (gameId) nextQuery = nextQuery.eq("game_id", gameId);
       if (gta6Only) nextQuery = nextQuery.in("game_id", gta6GameIds.length > 0 ? gta6GameIds : [-1]);
+      if (missionFilter === "none") nextQuery = nextQuery.is("mission_id", null);
+      else if (missionFilter) nextQuery = nextQuery.eq("mission_id", missionFilter);
       if (releaseYear !== "") {
         const yearGameIds = games
           .filter((game) => releaseYear === "unknown" ? game.release_year == null : game.release_year === releaseYear)
@@ -1399,6 +1441,15 @@ export default function Home() {
           onClose={() => setCollectionTarget(null)}
         />
       )}
+      {settingMission && selectedMissionList.length > 0 && (
+        <SetMissionModal
+          ideaCount={selectedIds.length}
+          missions={selectedMissionList}
+          gameTitle={games.find((game) => game.id === selectedMissionList[0].game_id)?.title ?? "Missions"}
+          onClose={() => setSettingMission(false)}
+          onApply={applyMission}
+        />
+      )}
       {showAddToProject && (
         <AddIdeasToProjectModal
           isOpen
@@ -1565,6 +1616,9 @@ export default function Home() {
               </button>
                 <>
                 <button disabled={selectedIds.length === 0} onClick={() => void addSelectedToRecording()} className="flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 text-sm font-bold text-rose-700 transition hover:bg-rose-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-11 max-sm:justify-center max-sm:px-0 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200 dark:hover:bg-rose-500/20" aria-label="Add selected ideas to the Recording List" title="Record these myself"><VideoCameraIcon className="h-5 w-5" /> <span className="max-sm:hidden">Record</span></button>
+                {missions.length > 0 && (
+                  <button disabled={selectedMissionList.length === 0} onClick={() => { setShowSelectedReview(false); setSettingMission(true); }} className="flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-pink-200 bg-pink-50 px-4 text-sm font-bold text-pink-700 transition hover:bg-pink-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-11 max-sm:justify-center max-sm:px-0 dark:border-pink-500/30 dark:bg-pink-500/10 dark:text-pink-200 dark:hover:bg-pink-500/20" aria-label="Set the mission of the selected ideas" title={selectedMissionList.length ? "Set mission" : "Select ideas of a game with a mission list"}><FlagIcon className="h-5 w-5" /> <span className="max-sm:hidden">Mission</span></button>
+                )}
                 <button disabled={selectedIds.length === 0} onClick={() => { setShowSelectedReview(false); setCollectionTarget({ ids: [...selectedIds], label: selectedIds.map((id) => (selectedIdeas.find((idea) => idea.id === id) ?? ideas.find((idea) => idea.id === id))?.title ?? `Idea #${id}`).slice(0, 3).join(" · ") + (selectedIds.length > 3 ? ` · +${selectedIds.length - 3} more` : "") }); }} className="flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 text-sm font-bold text-sky-700 transition hover:bg-sky-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-11 max-sm:justify-center max-sm:px-0 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200 dark:hover:bg-sky-500/20" aria-label="Put selected ideas in a collection" title="Put in a collection"><FolderIcon className="h-5 w-5" /> <span className="max-sm:hidden">Collection</span></button>
                 <button disabled={selectedIds.length === 0} onClick={() => { setShowSelectedReview(false); setShowAddToProject(true); }} className="flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-blue-200 bg-accent-soft px-4 text-sm font-bold text-accent transition hover:bg-blue-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-11 max-sm:justify-center max-sm:px-0 dark:border-blue-500/30 dark:hover:bg-blue-500/20" aria-label="Add selected ideas to an existing project" title="Add to an existing project"><FolderPlusIcon className="h-5 w-5" /> <span className="max-sm:hidden">Add to project</span></button>
                 <button disabled={selectedIds.length === 0} onClick={() => void openScriptEditor()} className="flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white shadow-lg transition hover:bg-blue-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"><PlayCircleIcon className="h-5 w-5" /> <span className="max-sm:hidden">Create Script</span><span className="sm:hidden">Create</span></button>
@@ -1700,10 +1754,10 @@ export default function Home() {
               </div>
               <div className="library-sort flex min-w-0 items-center justify-between gap-2 max-sm:hidden">
                 <SortToggle value={sortOrder} onChange={handleSortChange} />
-                {(q||gameId||groupId||type||releaseYear!==""||pinnedOnly||usageFilter||studioFilter||gta6Only) && (
+                {(q||gameId||groupId||type||releaseYear!==""||pinnedOnly||usageFilter||studioFilter||gta6Only||missionFilter) && (
                   <button
                     type="button"
-                    onClick={()=>{setQ("");setGameId("");setGroupId("");setType("");setReleaseYear("");setPinnedOnly(false);setUsageFilter("");setStudioFilter("");setGta6Only(false)}}
+                    onClick={()=>{setQ("");setGameId("");setGroupId("");setType("");setReleaseYear("");setPinnedOnly(false);setUsageFilter("");setStudioFilter("");setGta6Only(false);setMissionFilter("")}}
                     className="h-10 shrink-0 cursor-pointer rounded-full px-3 text-sm font-semibold text-rose-500 transition hover:bg-danger-soft hover:text-rose-600 dark:hover:text-rose-300"
                   >
                     Clear filters
@@ -1813,7 +1867,7 @@ export default function Home() {
               <Button
                 variant="ghost"
                 disabled={phoneFilterCount === 0}
-                onClick={() => { setGameId(""); setGta6Only(false); setGroupId(""); setType(""); setReleaseYear(""); setPinnedOnly(false); handleSortChange("newest"); }}
+                onClick={() => { setGameId(""); setGta6Only(false); setMissionFilter(""); setGroupId(""); setType(""); setReleaseYear(""); setPinnedOnly(false); handleSortChange("newest"); }}
               >
                 Reset
               </Button>
@@ -1823,12 +1877,23 @@ export default function Home() {
             </ModalFooter>
           </Modal>
 
+          {browsedMissions.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-pink-200 bg-pink-50/70 p-2.5 dark:border-pink-500/30 dark:bg-pink-500/10">
+              <FlagIcon className="ml-1 h-4 w-4 shrink-0 text-pink-600 dark:text-pink-300" />
+              <label htmlFor="mission-filter" className="text-xs font-bold text-pink-800 dark:text-pink-200">Mission</label>
+              <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
+                <MissionSelect id="mission-filter" missions={browsedMissions} value={typeof activeMissionFilter === "number" ? activeMissionFilter : null} onChange={(value) => setMissionFilter(value ?? "")} emptyLabel="All missions" className="h-9 text-xs" />
+              </div>
+              <button type="button" onClick={() => setMissionFilter(activeMissionFilter === "none" ? "" : "none")} aria-pressed={activeMissionFilter === "none"} className={`h-9 cursor-pointer rounded-xl px-3 text-xs font-bold transition ${activeMissionFilter === "none" ? "bg-pink-600 text-white" : "border border-pink-200 bg-surface text-pink-700 hover:bg-pink-100 dark:border-pink-500/30 dark:text-pink-200 dark:hover:bg-pink-500/20"}`}>No mission yet</button>
+              <Link href="/missions" className="ml-auto text-xs font-bold text-pink-700 hover:underline dark:text-pink-200">Missions page →</Link>
+            </div>
+          )}
           {loading && currentIdeas.length === 0 ? (
             <IdeaGridSkeleton />
           ) : (
             <ul className={`idea-grid transition-opacity duration-150 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
               {currentIdeas.map((r, index) => (
-                 <IdeaItem key={r.id} priority={index < 6} r={r} game={games.find(g => g.id === r.game_id)} isSelectMode={isSelectMode} isSelected={selectedIds.includes(r.id)} onToggleSelect={toggleSelection} onTogglePin={togglePin} usage={usageData ? usageOf(r.id) : null} onToggleRecord={(idea) => void toggleRecord(idea)} onEditCollections={(idea) => setCollectionTarget({ ids: [idea.id], label: idea.title })} onAddToProject={(idea) => void openAddToProject(idea)} onDelete={(idea) => void deleteIdea(idea)} onEditGame={setEditingGame} onQuickView={setPreviewIdea} onRemoveFromGroup={groupId && loadedGroupId === groupId ? removeIdeaFromGroup : undefined} groupName={activeGroup?.name} removingFromGroup={removingGroupItems.has(`${groupId}:${r.id}`)} />
+                 <IdeaItem key={r.id} priority={index < 6} r={r} game={games.find(g => g.id === r.game_id)} isSelectMode={isSelectMode} isSelected={selectedIds.includes(r.id)} onToggleSelect={toggleSelection} onTogglePin={togglePin} usage={usageData ? usageOf(r.id) : null} onToggleRecord={(idea) => void toggleRecord(idea)} onEditCollections={(idea) => setCollectionTarget({ ids: [idea.id], label: idea.title })} onAddToProject={(idea) => void openAddToProject(idea)} onDelete={(idea) => void deleteIdea(idea)} mission={r.mission_id != null ? missionById.get(r.mission_id) ?? null : null} onEditGame={setEditingGame} onQuickView={setPreviewIdea} onRemoveFromGroup={groupId && loadedGroupId === groupId ? removeIdeaFromGroup : undefined} groupName={activeGroup?.name} removingFromGroup={removingGroupItems.has(`${groupId}:${r.id}`)} />
               ))}
             </ul>
           )}

@@ -15,6 +15,7 @@ import {
   DocumentTextIcon,
   EllipsisHorizontalIcon,
   FilmIcon,
+  FlagIcon,
   FolderIcon,
   GlobeAltIcon,
   LinkIcon,
@@ -35,6 +36,8 @@ import { formatTimestamp, getStartSeconds } from "@/lib/assetLinks";
 import { readIdeaPreview } from "@/lib/ideaPreviewCache";
 import { getGameStudio } from "@/lib/studios";
 import { statusDot, useIdeaUsage, videoHref } from "@/lib/ideaUsage";
+import { loadMissions, missionCode, missionsForGame, type Mission } from "@/lib/missions";
+import { MissionSelect } from "@/components/MissionModals";
 import { useNotifications } from "@/components/NotificationCenter";
 import { AppSidebar } from "@/components/AppSidebar";
 import { appPageMainClass, appPageRootClass } from "@/components/AppPage";
@@ -67,6 +70,8 @@ type Detail = {
   capture_priority?: number | null;
   capture_added_at?: string | null;
   recorded_at?: string | null;
+  /** Story mission (games with a mission list). Missing before the missions migration. */
+  mission_id?: number | null;
 };
 
 type Game = {
@@ -120,6 +125,31 @@ function formatDate(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The story mission this fact happens in. Only shown when the game has a mission list. */
+function MissionCard({ detail, onChange }: { detail: { id: number; game_id: number; mission_id?: number | null }; onChange: (missionId: number | null) => Promise<boolean> }) {
+  const [missions, setMissions] = useState<Mission[] | null>(null);
+  const [games, setGames] = useState<{ id: number; title: string }[]>([]);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([loadMissions(), supabase.from("games").select("id,title")]).then(([result, gamesResult]) => {
+      if (!active) return;
+      setMissions(result.missions);
+      setGames((gamesResult.data ?? []) as { id: number; title: string }[]);
+    });
+    return () => { active = false; };
+  }, []);
+  const list = missions ? missionsForGame(detail.game_id, games, missions) : [];
+  if (!list.length) return null;
+  const current = list.find((mission) => mission.id === detail.mission_id);
+  return (
+    <section className={cardClass}>
+      <CardTitle icon={<FlagIcon className="h-4 w-4" />} title="Mission" action={current ? <span className="rounded-md bg-gradient-to-br from-pink-500 to-orange-400 px-1.5 py-0.5 text-[11px] font-black text-white">{missionCode(current)}</span> : undefined} />
+      <MissionSelect missions={list} value={detail.mission_id ?? null} onChange={(missionId) => void onChange(missionId)} />
+      <Link href="/missions" className="mt-2 inline-block text-xs font-semibold text-accent hover:underline">All missions →</Link>
+    </section>
+  );
 }
 
 function CardTitle({ icon, title, count, action }: { icon: ReactNode; title: string; count?: ReactNode; action?: ReactNode }) {
@@ -469,6 +499,20 @@ export default function IdeaDetailPage() {
       notifyError(isMissingRecordingColumns(error) ? RECORDING_SETUP_MESSAGE : error.message, "Recording not updated");
       return false;
     }
+    return true;
+  }
+
+  async function updateMission(missionId: number | null) {
+    if (!detail) return false;
+    const before = detail;
+    setDetail({ ...detail, mission_id: missionId });
+    const { error } = await supabase.from("details").update({ mission_id: missionId }).eq("id", detail.id);
+    if (error) {
+      setDetail(before);
+      notifyError(error.message, "Mission not saved");
+      return false;
+    }
+    success(missionId ? "Mission saved." : "Mission removed.", "Saved");
     return true;
   }
 
@@ -856,6 +900,7 @@ export default function IdeaDetailPage() {
             {/* ---------- SIDE ---------- */}
             <aside className="space-y-5 lg:sticky lg:top-6 lg:space-y-6">
               {detail && <RecordingCard detail={detail} onChange={updateRecording} />}
+              {detail && "mission_id" in detail && <MissionCard detail={detail} onChange={(missionId) => updateMission(missionId)} />}
               <section className={cardClass}>
                 <CardTitle icon={<ChartBarIcon className="h-4 w-4" />} title="Usage" count={usageData ? usage.total : undefined} />
                 {usageData === null ? (

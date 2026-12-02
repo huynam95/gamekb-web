@@ -18,6 +18,8 @@ import { useDismiss } from "@/components/ui/useDismiss";
 import { TypeChips } from "@/components/TypeChips";
 import { StudioSuggestions } from "@/components/IdeaCards";
 import { inferStudio, isMissingStudioColumn, STUDIO_SETUP_MESSAGE } from "@/lib/studios";
+import { loadMissions, missionsForGame, type Mission } from "@/lib/missions";
+import { MissionSelect } from "@/components/MissionModals";
 
 /* ================= TYPES ================= */
 
@@ -446,6 +448,9 @@ export default function AddIdeaPage() {
   const [detailType, setDetailType] = useState("small_detail");
   const [pinned, setPinned] = useState(false);
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
+  /** Story mission the fact happens in (games with a mission list only). */
+  const [missionId, setMissionId] = useState<number | null>(null);
+  const [missions, setMissions] = useState<Mission[]>([]);
 
   // Helpers
   const [debouncedTitle, setDebouncedTitle] = useState("");
@@ -474,6 +479,8 @@ export default function AddIdeaPage() {
     const params = new URLSearchParams(window.location.search);
     const requestId = Number(params.get("audienceRequestId"));
     const presetGameId = Number(params.get("gameId"));
+    const presetMissionId = Number(params.get("missionId"));
+    if (Number.isFinite(presetMissionId) && presetMissionId > 0) setMissionId(presetMissionId);
     if (Number.isFinite(requestId) && requestId > 0) setAudienceRequestId(requestId);
     if (Number.isFinite(presetGameId) && presetGameId > 0) setGameId(presetGameId);
     const presetTitle = params.get("title");
@@ -493,6 +500,8 @@ export default function AddIdeaPage() {
 
       setGames((gamesResult.data || []) as Game[]);
       setGroups((groupsResult.data || []) as IdeaGroup[]);
+      // Missing before the missions migration: the field then simply does not show.
+      setMissions((await loadMissions()).missions);
     }
     loadData();
   }, []);
@@ -645,6 +654,7 @@ export default function AddIdeaPage() {
         status: "idea",
         pinned,
         pinned_at: pinned ? new Date().toISOString() : null,
+        ...(gameMissions.some((mission) => mission.id === missionId) ? { mission_id: missionId } : {}),
       })
       .select("id")
       .single();
@@ -743,6 +753,7 @@ export default function AddIdeaPage() {
   }
 
   const selectedGame = games.find((g) => g.id === gameId) ?? null;
+  const gameMissions = missionsForGame(gameId, games, missions);
   const selectedGroups = selectedGroupIds
     .map((id) => groups.find((g) => g.id === id))
     .filter((g): g is IdeaGroup => Boolean(g));
@@ -856,6 +867,13 @@ export default function AddIdeaPage() {
                     <FieldLabel>Type</FieldLabel>
                     <TypeChips value={detailType} onChange={setDetailType} />
                   </div>
+
+                  {gameMissions.length > 0 && (
+                    <div>
+                      <FieldLabel>Mission <span className="font-normal text-fg-4">(optional · where the fact happens)</span></FieldLabel>
+                      <MissionSelect missions={gameMissions} value={gameMissions.some((mission) => mission.id === missionId) ? missionId : null} onChange={setMissionId} />
+                    </div>
+                  )}
 
                   <Field label="Description">
                     <Textarea

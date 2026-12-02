@@ -11,6 +11,7 @@ import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
   DocumentTextIcon,
+  FlagIcon,
   LightBulbIcon,
   PencilSquareIcon,
   PlusIcon,
@@ -25,7 +26,7 @@ import { Modal, ModalBody, ModalHeader } from "@/components/ui/Modal";
 import type { Group } from "@/types/gamekb";
 import logoImage from "@/assets/ninjaplay-logo.webp";
 
-type ActivePage = "ideas" | "dashboard" | "stats" | "scripts" | "recording" | "audienceRequests" | "addGame" | "addIdea" | "migrate";
+type ActivePage = "ideas" | "dashboard" | "stats" | "scripts" | "missions" | "recording" | "audienceRequests" | "addGame" | "addIdea" | "migrate";
 
 type AppSidebarProps = {
   activePage: ActivePage;
@@ -59,6 +60,7 @@ const navItems: Array<{ key: ActivePage; href: string; Icon: NavIconType; label:
   { key: "stats", href: "/stats", Icon: ChartPieIcon, label: "Stats" },
   { key: "addIdea", href: "/add", Icon: LightBulbIcon, label: "Add Idea" },
   { key: "scripts", href: "/scripts", Icon: DocumentTextIcon, label: "Short Projects" },
+  { key: "missions", href: "/missions", Icon: FlagIcon, label: "Missions" },
   { key: "recording", href: "/recording", Icon: VideoCameraIcon, label: "Recording List" },
   { key: "audienceRequests", href: "/audience-requests", Icon: ChatBubbleLeftRightIcon, label: "Audience Requests" },
 ];

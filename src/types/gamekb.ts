@@ -35,6 +35,8 @@ export type DetailRow = {
   capture_priority?: number | null;
   capture_added_at?: string | null;
   recorded_at?: string | null;
+  /** Story mission (games with a mission list); see src/lib/missions.ts. */
+  mission_id?: number | null;
   game?: Game;
   footage?: FootageItem[];
   groups?: Group[];
