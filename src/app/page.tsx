@@ -608,6 +608,8 @@ export default function Home() {
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [ideasRevision, setIdeasRevision] = useState(0);
+  /** Reloads the current page without changing the filters (and so without reshuffling Random). */
+  const [reloadTick, setReloadTick] = useState(0);
   /** "Pinned" behaves like a built-in collection in the sidebar. */
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [pinnedCount, setPinnedCount] = useState<number | null>(null);
@@ -836,7 +838,8 @@ export default function Home() {
     const mission = missionId != null ? missionById.get(missionId) : undefined;
     success(mission ? `${ids.length} idea${ids.length === 1 ? "" : "s"} linked to M${mission.position} · ${mission.name}.` : `Mission removed from ${ids.length} idea${ids.length === 1 ? "" : "s"}.`, "Mission saved");
     setSettingMission(false);
-    if (missionFilter) { pageCacheRef.current.clear(); setIdeasRevision((revision) => revision + 1); }
+    // Ideas that no longer match the mission filter leave the list (Random keeps its order).
+    if (missionFilter && missionFilter !== missionId) dropFromList(ids);
   }
 
   const pageCacheRef = useRef(new Map<string, { result: IdeasPageResult; at: number }>());
@@ -849,6 +852,21 @@ export default function Home() {
     games: games.length,
     groups: groups.map((group) => `${group.id}:${group.name}`).join("|"),
   });
+
+  /**
+   * Ideas that left the current list (deleted, removed from the collection being viewed, …):
+   * take them out of the cached id lists and reload the page. The filters stay the same, so a
+   * Random order keeps its shuffle instead of starting over.
+   */
+  const dropFromList = (ids: number[]) => {
+    const gone = new Set(ids);
+    for (const [key, entry] of idListCacheRef.current) {
+      const kept = entry.ids.filter((id) => !gone.has(id));
+      idListCacheRef.current.set(key, { ...entry, ids: kept, total: Math.max(0, entry.total - (entry.ids.length - kept.length)) });
+    }
+    pageCacheRef.current.clear();
+    setReloadTick((tick) => tick + 1);
+  };
 
   /** Apply a change to rows already held in the page cache (pins, channel backfill). */
   const patchCachedRows = (update: (row: DetailRow) => DetailRow) => {
@@ -1049,7 +1067,7 @@ export default function Home() {
     return () => { cancelled = true; };
     // getIdeasPage reads the filters captured in filterKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey, currentPage]);
+  }, [filterKey, currentPage, reloadTick]);
 
   const toggleSelection = (idea: DetailRow) => {
     setSelectedIds(prev =>
@@ -1231,8 +1249,11 @@ export default function Home() {
     setSelectedIdeas((prev) => prev.map(update));
     setProjectIdeas((prev) => prev.map(update));
     setGroupCounts((current) => new Map(current).set(group.id, Math.max(0, (current.get(group.id) ?? 0) + (added ? ideaIds.length : -ideaIds.length))));
-    // Viewing that collection: reload so cards join or leave it.
-    if (groupId === group.id) setIdeasRevision((current) => current + 1);
+    // Viewing that collection: cards leave it in place; new ones need a fresh list.
+    if (groupId === group.id) {
+      if (added) setIdeasRevision((current) => current + 1);
+      else dropFromList(ideaIds);
+    }
   }
 
   /** Delete an idea for good, straight from its card (same as Delete on the idea page). */
@@ -1259,9 +1280,8 @@ export default function Home() {
     setTotalCount((count) => Math.max(0, count - 1));
     if (idea.pinned) setPinnedCount((count) => (count === null ? count : Math.max(0, count - 1)));
     if (previewIdea?.id === idea.id) setPreviewIdea(null);
-    // Cached pages still hold the idea: drop them and refill the current page.
-    pageCacheRef.current.clear();
-    setIdeasRevision((revision) => revision + 1);
+    // Cached pages still hold the idea: drop it and refill the current page, keeping the order.
+    dropFromList([idea.id]);
     success("Idea deleted.", "Deleted");
   }
 
@@ -1289,7 +1309,7 @@ export default function Home() {
       // Keep selected ideas in the project tray; only their collection badge changes.
       setSelectedIdeas((current) => current.map(updateMemberships));
       setProjectIdeas((current) => current.map(updateMemberships));
-      setIdeasRevision((current) => current + 1);
+      dropFromList([idea.id]);
       success(`Removed from ${targetGroupName}. The idea stays in All Ideas.`, "Removed from collection");
     } catch (err) {
       notifyError(err instanceof Error ? err.message : "Could not remove idea from collection", "Could not remove idea");
@@ -1350,7 +1370,7 @@ export default function Home() {
       return;
     }
     // In the Pinned collection an unpinned idea leaves the list, like removing it from a collection.
-    if (pinnedOnly && current) setIdeasRevision((revision) => revision + 1);
+    if (pinnedOnly && current) dropFromList([id]);
   };
 
   const patchIdeaRows = (ids: number[], patch: Partial<DetailRow>) => {
