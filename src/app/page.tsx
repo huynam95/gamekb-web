@@ -4,6 +4,7 @@ import Link from "next/link";
 import { CoverImage, warmCoverImages } from "@/components/CoverImage";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import { ACTIVE_VIDEO_THEME_STORAGE_KEY, DEFAULT_VIDEO_THEMES, VIDEO_THEMES_STORAGE_KEY, VIDEO_TOPICS_TABLE, getVideoThemeById, makeVideoThemeId, normalizeVideoTheme, parseVideoThemes, rowToVideoTheme, videoThemeToRow } from "@/lib/videoThemes";
@@ -687,7 +688,9 @@ export default function Home() {
     Promise.all([
       supabase.from("games").select("*").order("title"),
       supabase.from("idea_groups").select("*").order("name"),
-      supabase.from("idea_group_items").select("group_id"),
+      // Every membership row, not just the first 1000, or later collections count as 0.
+      fetchAllRows<{ group_id: number }>(() => supabase.from("idea_group_items").select("group_id").order("group_id").order("detail_id"))
+        .then((data) => ({ data }), () => ({ data: [] as { group_id: number }[] })),
       supabase.from("details").select("id", { count: "exact", head: true }).eq("status", "idea").eq("pinned", true),
     ]).then(([gs, grps, items, pinned]) => {
       if (!pinned.error) setPinnedCount(pinned.count ?? 0);
@@ -881,12 +884,12 @@ export default function Home() {
 
     let groupDetailIds: number[] | null = null;
     if (groupId) {
-      const { data: items, error: groupError } = await supabase
+      const items = await fetchAllRows<{ detail_id: number }>(() => supabase
         .from("idea_group_items")
         .select("detail_id")
-        .eq("group_id", groupId);
-      if (groupError) throw new Error(groupError.message);
-      groupDetailIds = (items ?? [])
+        .eq("group_id", groupId)
+        .order("detail_id"));
+      groupDetailIds = items
         .map((item: { detail_id: number }) => Number(item.detail_id))
         .filter((id: number) => Number.isFinite(id));
       if (groupDetailIds.length === 0) return { kind: "empty" };
