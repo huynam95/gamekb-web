@@ -877,13 +877,19 @@ export function ProjectEditor({
   };
 
   const refresh = async () => {
-    if (!script) return;
-    setMenuOpen(false);
-    await flush();
+    if (!script || refreshing) return;
     setRefreshing(true);
+    // Save first; if that fails, reloading would throw away what was typed here.
+    if (!(await flush())) { setRefreshing(false); return; }
+    const before = latestRef.current;
     const fresh = await onRefresh(script.id);
     setRefreshing(false);
     if (!fresh) return;
+    // Something was typed while loading: keep it rather than replace it.
+    if (latestRef.current !== before) {
+      notifyError("You edited the project while it was reloading, so your edit was kept. Reload again when you are done.", "Not reloaded");
+      return;
+    }
     setFormData(fresh);
     latestRef.current = fresh;
     lastSavedRef.current = JSON.stringify(fresh);
@@ -1439,6 +1445,9 @@ export function ProjectEditor({
             {saveState === "saving" ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : <CheckIcon className="h-3.5 w-3.5" />}
             {saveState === "error" ? "Save failed" : saveState === "saving" ? "Saving" : "Saved"}
           </span>
+          <button type="button" onClick={() => void refresh()} disabled={refreshing} className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-fg-3 transition hover:bg-surface-sunken hover:text-fg disabled:cursor-default" aria-label="Reload project" title="Reload this project">
+            <ArrowPathIcon className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`} />
+          </button>
           <div ref={menuRef} className={`relative ${menuOpen ? "z-40" : ""}`}>
             <button type="button" onClick={() => setMenuOpen((v) => !v)} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-fg-3 transition hover:bg-surface-sunken hover:text-fg" aria-label="More" aria-expanded={menuOpen}>
               <EllipsisHorizontalIcon className="h-5 w-5" />
@@ -1446,7 +1455,6 @@ export function ProjectEditor({
             {menuOpen && (
               <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-56 rounded-2xl border border-line bg-surface p-1.5 shadow-2xl">
                 <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void copy(content, "script"); }} className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm text-fg-2 hover:bg-surface-sunken hover:text-fg"><DocumentDuplicateIcon className="h-4 w-4" /> Copy script</button>
-                <button type="button" role="menuitem" onClick={() => void refresh()} disabled={refreshing} className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm text-fg-2 hover:bg-surface-sunken hover:text-fg"><ArrowPathIcon className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} /> Reload from database</button>
               </div>
             )}
           </div>

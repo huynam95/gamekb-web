@@ -215,6 +215,28 @@ export function ProjectsPage({ kind }: { kind: ProjectKind }) {
     return () => { active = false; };
   }, [scripts.length, linksVersion]);
 
+  /** Reload the list, its clips and its topics, keeping the filters and search. */
+  const [reloading, setReloading] = useState(false);
+  const reloadProjects = async () => {
+    if (reloading) return;
+    setReloading(true);
+    try {
+      const { data, error } = await supabase.from("scripts").select("*").order("created_at", { ascending: false });
+      if (error) throw new Error(error.message);
+      const rows = await enrichScriptsWithFootageChannels(((data ?? []) as ScriptProject[]).filter((script) => projectKind(script) === kind));
+      const ids = new Set(rows.map((script) => script.id));
+      setScripts(rows);
+      setSelectedIds((current) => current.filter((id) => ids.has(id)));
+      setLinksVersion((version) => version + 1);
+      retryTopics();
+      success("Projects reloaded.", "Refreshed");
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : "Could not reload projects", "Refresh failed");
+    } finally {
+      setReloading(false);
+    }
+  };
+
   const filteredScripts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return scripts.filter((script) => {
@@ -434,13 +456,17 @@ export function ProjectsPage({ kind }: { kind: ProjectKind }) {
             title={isLong ? "Long Projects" : "Short Projects"}
             description={isLong ? "Long-form videos from draft to published. Same workspace as Short Projects: script, ideas, clips and recording." : "Every short from draft to published. Open a project to write the script and manage its footage."}
             icon={isLong ? <FilmIcon className="h-5 w-5" /> : <DocumentTextIcon className="h-5 w-5" />}
-            className="mb-4"
+            className="mb-4 max-sm:flex-nowrap"
             action={
-              <Button variant="accent" disabled={creatingProject} onClick={() => void createProject()}>
-                <PlusIcon className="h-5 w-5" />
-                <span className="max-sm:hidden">{creatingProject ? "Creating..." : "New project"}</span>
-                <span className="sm:hidden">{creatingProject ? "..." : "New"}</span>
-              </Button>
+              <>
+                <button type="button" onClick={() => void reloadProjects()} disabled={reloading || loadingScripts} className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-fg-3 transition hover:bg-surface-sunken hover:text-fg disabled:cursor-default" aria-label="Reload projects" title="Reload projects">
+                  <ArrowPathIcon className={`h-5 w-5 ${reloading ? "animate-spin" : ""}`} />
+                </button>
+                <Button variant="accent" disabled={creatingProject} onClick={() => void createProject()} aria-label="New project" className="max-sm:w-11 max-sm:px-0">
+                  <PlusIcon className="h-5 w-5" />
+                  <span className="max-sm:hidden">{creatingProject ? "Creating..." : "New project"}</span>
+                </Button>
+              </>
             }
           />
 
