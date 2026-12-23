@@ -33,6 +33,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { supabase } from "@/lib/supabaseClient";
+import { applyTitleOrIdSearch } from "@/lib/ideaSearch";
 import { useNotifications } from "@/components/NotificationCenter";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -427,7 +428,7 @@ function IdeaPicker({ excludeIds, suggested, onPick, onClose }: { excludeIds: Se
     const timer = setTimeout(async () => {
       setLoading(true);
       let request = supabase.from("details").select(IDEA_SELECT).eq("status", "idea").order("created_at", { ascending: false }).limit(15);
-      if (q) request = request.ilike("title", `%${q.replace(/[%_]/g, "")}%`);
+      if (q) request = applyTitleOrIdSearch(request, q);
       const { data } = await request;
       if (!active) return;
       setRows(((data ?? []) as unknown as IdeaRow[]).filter((row) => !excludeIds.has(row.id)));
@@ -479,7 +480,7 @@ function IdeaPicker({ excludeIds, suggested, onPick, onClose }: { excludeIds: Se
     <div ref={boxRef} className="absolute inset-x-0 bottom-full z-30 mb-2 rounded-2xl border border-line bg-surface p-2 shadow-2xl animate-in fade-in slide-in-from-bottom-1 duration-150">
       <label className="relative block">
         <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-4" />
-        <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search idea title..." aria-label="Search ideas" className="h-10 w-full rounded-xl border border-line bg-surface-muted pl-9 pr-3 text-sm text-fg outline-none focus:border-blue-500" />
+        <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search idea title or ID..." aria-label="Search ideas" className="h-10 w-full rounded-xl border border-line bg-surface-muted pl-9 pr-3 text-sm text-fg outline-none focus:border-blue-500" />
       </label>
       <ul className="mt-1.5 max-h-80 overflow-y-auto">
         {visibleSuggested.length > 0 && (

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowPathIcon, CheckIcon, LinkIcon, MagnifyingGlassIcon, PlusIcon, PuzzlePieceIcon, SparklesIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { supabase } from "@/lib/supabaseClient";
+import { applyTitleOrIdSearch } from "@/lib/ideaSearch";
 import { useNotifications } from "@/components/NotificationCenter";
 import { CoverImage } from "@/components/CoverImage";
 import { Button } from "@/components/ui/Button";
@@ -41,11 +42,11 @@ function Search({ excludeIds, onPick, onClose }: { excludeIds: Set<number>; onPi
 
   useEffect(() => {
     let active = true;
-    const q = query.trim().replace(/[%_,()]/g, "");
+    const q = query.trim();
     const timer = setTimeout(async () => {
       setLoading(true);
       let request = supabase.from("details").select(ROW_SELECT).order("created_at", { ascending: false }).limit(12);
-      if (q) request = request.ilike("title", `%${q}%`);
+      if (q) request = applyTitleOrIdSearch(request, q);
       const { data } = await request;
       if (!active) return;
       setRows(((data ?? []) as unknown as RelatedRow[]).filter((row) => !excludeIds.has(row.id)));
@@ -58,7 +59,7 @@ function Search({ excludeIds, onPick, onClose }: { excludeIds: Set<number>; onPi
     <div className="mt-3 rounded-2xl border border-line bg-surface-muted p-2">
       <label className="relative block">
         <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-4" />
-        <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }} placeholder="Search idea title…" aria-label="Search ideas to link" className="h-10 w-full rounded-xl border border-line bg-surface pl-9 pr-3 text-sm text-fg outline-none focus:border-blue-500" />
+        <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }} placeholder="Search idea title or ID…" aria-label="Search ideas to link" className="h-10 w-full rounded-xl border border-line bg-surface pl-9 pr-3 text-sm text-fg outline-none focus:border-blue-500" />
       </label>
       <ul className="mt-1.5 max-h-72 overflow-y-auto">
         {loading && rows.length === 0 && <li className="px-3 py-4 text-center text-xs text-fg-4">Searching…</li>}

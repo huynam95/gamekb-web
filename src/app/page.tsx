@@ -5,6 +5,7 @@ import { CoverImage, warmCoverImages } from "@/components/CoverImage";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { fetchAllRows } from "@/lib/fetchAllRows";
+import { parseIdeaId } from "@/lib/ideaSearch";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import { ACTIVE_VIDEO_THEME_STORAGE_KEY, DEFAULT_VIDEO_THEMES, VIDEO_THEMES_STORAGE_KEY, VIDEO_TOPICS_TABLE, getVideoThemeById, makeVideoThemeId, normalizeVideoTheme, parseVideoThemes, rowToVideoTheme, videoThemeToRow } from "@/lib/videoThemes";
@@ -51,11 +52,15 @@ function applyIdeaTextSearch(query: any, rawTerm: string, games: Game[]) {
   const term = rawTerm.trim().replace(/[(),]/g, " ").replace(/\s+/g, " ");
   if (!term) return query;
 
+  const byId = parseIdeaId(term);
+  if (byId?.only) return query.eq("id", byId.id);
+
   const pattern = `%${term}%`;
   const matchingGameIds = games
     .filter((game) => game.title.toLowerCase().includes(term.toLowerCase()))
     .map((game) => game.id);
   const filters = [`title.ilike.${pattern}`, `description.ilike.${pattern}`];
+  if (byId) filters.push(`id.eq.${byId.id}`);
   if (matchingGameIds.length > 0) filters.push(`game_id.in.(${matchingGameIds.join(",")})`);
 
   return query.or(filters.join(","));
@@ -1739,7 +1744,7 @@ export default function Home() {
                 <MagnifyingGlassIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-4" />
                 <input
                   className="h-11 w-full rounded-full border border-line bg-surface px-11 text-sm font-medium text-fg shadow-sm outline-none transition placeholder:text-fg-4 focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10 sm:h-10"
-                  placeholder="Search titles, content, or games..."
+                  placeholder="Search titles, content, games, or ID..."
                   type="search"
                   enterKeyHint="search"
                   aria-label="Search ideas"
