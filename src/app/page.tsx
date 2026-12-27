@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { CoverImage, warmCoverImages } from "@/components/CoverImage";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { parseIdeaId } from "@/lib/ideaSearch";
+import { readLibraryView, shuffleIds, writeLibraryView, type LibraryView } from "@/lib/libraryView";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import { ACTIVE_VIDEO_THEME_STORAGE_KEY, DEFAULT_VIDEO_THEMES, VIDEO_THEMES_STORAGE_KEY, VIDEO_TOPICS_TABLE, getVideoThemeById, makeVideoThemeId, normalizeVideoTheme, parseVideoThemes, rowToVideoTheme, videoThemeToRow } from "@/lib/videoThemes";
@@ -492,24 +493,6 @@ function makeRandomSeed() {
   return Math.floor(Math.random() * 2_147_483_647) || 1;
 }
 
-function seededShuffle<T>(items: T[], seed: number) {
-  const next = [...items];
-  let state = seed >>> 0;
-  const random = () => {
-    state += 0x6D2B79F5;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
-
-  for (let index = next.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(random() * (index + 1));
-    [next[index], next[swapIndex]] = [next[swapIndex], next[index]];
-  }
-  return next;
-}
-
 function SortToggle({ value, onChange, block = false }: { value: SortOrder; onChange: (value: SortOrder) => void; block?: boolean }) {
   const options: { value: SortOrder; label: string; Icon: typeof ArrowDownIcon; title: string }[] = [
     { value: "newest", label: "Newest", Icon: ArrowDownIcon, title: "Newest ideas first" },
@@ -561,10 +544,25 @@ function IdeaGridSkeleton({ count = 8 }: { count?: number }) {
 
 /* ================= PAGE LOGIC (MAIN) ================= */
 
+const noSubscription = () => () => {};
+
+/**
+ * The saved view lives in the browser, so the server-rendered page starts without it
+ * and the library starts again with it once the page is running.
+ */
 export default function Home() {
+  const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
+  return <Library key={inBrowser ? "browser" : "server"} inBrowser={inBrowser} />;
+}
+
+function Library({ inBrowser }: { inBrowser: boolean }) {
+  /** Where this tab left the library (filters, sort, page, scroll), if it was here before. */
+  const [saved] = useState<LibraryView | null>(() => (inBrowser ? readLibraryView() : null));
   const router = useRouter();
   const { success, error: notifyError, warning, confirm: confirmNotice } = useNotifications();
   const [games, setGames] = useState<Game[]>([]);
+  /** Games and collections have arrived (some filters need them to find their ideas). */
+  const [listsReady, setListsReady] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupCounts, setGroupCounts] = useState<Map<number, number>>(new Map());
   const [ideas, setIdeas] = useState<DetailRow[]>([]);
@@ -587,28 +585,28 @@ export default function Home() {
   
   const [previewIdea, setPreviewIdea] = useState<DetailRow | null>(null);
 
-  const [currentPage, setCurrentPage] = useState(1);
-  const [q, setQ] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
-  const [gameId, setGameId] = useState<number | "">("");
-  const [groupId, setGroupId] = useState<number | "">("");
-  const [type, setType] = useState<string | "">("");
-  const [usageFilter, setUsageFilter] = useState<UsageFilter>("");
-  const [studioFilter, setStudioFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(saved?.page ?? 1);
+  const [q, setQ] = useState(saved?.q ?? "");
+  const [debouncedQ, setDebouncedQ] = useState(saved?.q ?? "");
+  const [gameId, setGameId] = useState<number | "">(saved?.gameId ?? "");
+  const [groupId, setGroupId] = useState<number | "">(saved?.groupId ?? "");
+  const [type, setType] = useState<string | "">(saved?.type ?? "");
+  const [usageFilter, setUsageFilter] = useState<UsageFilter>((saved?.usageFilter ?? "") as UsageFilter);
+  const [studioFilter, setStudioFilter] = useState(saved?.studioFilter ?? "");
   /** Quick access: only GTA VI ideas (every GTA VI entry in the games list). */
-  const [gta6Only, setGta6Only] = useState(false);
+  const [gta6Only, setGta6Only] = useState(saved?.gta6Only ?? false);
   /** Missions of every game (empty before the missions migration). */
   const [missions, setMissions] = useState<Mission[]>([]);
   /** Mission filter: a mission id, "none" for facts without a mission, or "" for all. */
-  const [missionFilter, setMissionFilter] = useState<number | "none" | "">("");
+  const [missionFilter, setMissionFilter] = useState<number | "none" | "">(saved?.missionFilter ?? "");
   const [settingMission, setSettingMission] = useState(false);
   const { usageOf, data: usageData } = useIdeaUsage();
-  const [releaseYear, setReleaseYear] = useState<number | "" | "unknown">("");
+  const [releaseYear, setReleaseYear] = useState<number | "" | "unknown">(saved?.releaseYear ?? "");
   const [selectedThemeId, setSelectedThemeId] = useState<string | "">("");
   const [videoThemes, setVideoThemes] = useState<VideoTheme[]>(DEFAULT_VIDEO_THEMES);
   const [themesLoaded, setThemesLoaded] = useState(false);
-  const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
-  const [randomSeed, setRandomSeed] = useState(() => makeRandomSeed());
+  const [sortOrder, setSortOrder] = useState<SortOrder>((saved?.sortOrder ?? "newest") as SortOrder);
+  const [randomSeed, setRandomSeed] = useState(() => saved?.randomSeed ?? makeRandomSeed());
   const [loading, setLoading] = useState(true);
 
   const [showCreateGroup, setShowCreateGroup] = useState(false);
@@ -617,7 +615,7 @@ export default function Home() {
   /** Reloads the current page without changing the filters (and so without reshuffling Random). */
   const [reloadTick, setReloadTick] = useState(0);
   /** "Pinned" behaves like a built-in collection in the sidebar. */
-  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [pinnedOnly, setPinnedOnly] = useState(saved?.pinnedOnly ?? false);
   const [pinnedCount, setPinnedCount] = useState<number | null>(null);
   /** Phone filter sheet (collection, game, year, type, sort). */
   const [showFilterSheet, setShowFilterSheet] = useState(false);
@@ -704,6 +702,7 @@ export default function Home() {
       const m = new Map<number, number>();
       for (const row of items.data ?? []) { const gid = Number((row as any).group_id); m.set(gid, (m.get(gid) ?? 0) + 1); }
       setGroupCounts(m);
+      setListsReady(true);
     });
   }, []);
 
@@ -794,9 +793,43 @@ export default function Home() {
 
   useEffect(() => { const t = setTimeout(() => setDebouncedQ(q), 300); return () => clearTimeout(t); }, [q]);
 
+  // A changed filter starts at page 1; the filters the page opened with keep their page.
+  const filterChoice = JSON.stringify([debouncedQ, gameId, groupId, type, releaseYear, sortOrder, pinnedOnly, usageFilter, studioFilter, gta6Only, missionFilter]);
+  const lastFilterChoice = useRef(filterChoice);
   useEffect(() => {
+    if (lastFilterChoice.current === filterChoice) return;
+    lastFilterChoice.current = filterChoice;
     setCurrentPage(1);
-  }, [debouncedQ, gameId, groupId, type, releaseYear, sortOrder, pinnedOnly, usageFilter, studioFilter, gta6Only, missionFilter]);
+  }, [filterChoice]);
+
+  // Remember the view, so opening an idea and coming back returns to the same place.
+  const viewRef = useRef<Omit<LibraryView, "scrollY"> | null>(null);
+  const scrollRef = useRef(saved?.scrollY ?? 0);
+  /** Saved scroll position still to be applied once the ideas are on screen. */
+  const pendingScroll = useRef(saved?.scrollY ?? 0);
+  useEffect(() => {
+    if (!inBrowser) return;
+    viewRef.current = { q, gameId, groupId, type, usageFilter, studioFilter, gta6Only, missionFilter, releaseYear, sortOrder, randomSeed, pinnedOnly, page: currentPage };
+    writeLibraryView({ ...viewRef.current, scrollY: scrollRef.current });
+  }, [inBrowser, q, gameId, groupId, type, usageFilter, studioFilter, gta6Only, missionFilter, releaseYear, sortOrder, randomSeed, pinnedOnly, currentPage]);
+  // Layout effect: its cleanup runs before the next page moves the scroll position.
+  useLayoutEffect(() => {
+    const onScroll = () => { if (!pendingScroll.current) scrollRef.current = window.scrollY; };
+    const save = () => { if (viewRef.current) writeLibraryView({ ...viewRef.current, scrollY: scrollRef.current }); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", save);
+      save();
+    };
+  }, []);
+  useEffect(() => {
+    if (loading || !pendingScroll.current) return;
+    const top = pendingScroll.current;
+    pendingScroll.current = 0;
+    window.scrollTo({ top, behavior: "auto" });
+  }, [loading]);
 
   /*
    * Page loading. Every loaded page is kept for a short while and the next page
@@ -964,7 +997,7 @@ export default function Home() {
           if (chunkIds.length < chunkSize || allIds.length >= exactCount) break;
           offset += chunkSize;
         }
-        idList = { ids: seededShuffle(allIds, randomSeed), total: exactCount || allIds.length, at: Date.now() };
+        idList = { ids: shuffleIds(allIds, randomSeed), total: exactCount || allIds.length, at: Date.now() };
         idListCacheRef.current.set(filterKey, idList);
       }
 
@@ -1025,7 +1058,10 @@ export default function Home() {
     return { result, fromCache: false };
   };
 
+  // Returning to a saved view: wait for games and collections, or filters that need them would find nothing.
+  const canLoad = !saved || listsReady;
   useEffect(() => {
+    if (!canLoad) return;
     let cancelled = false;
     async function load() {
       setLoading(true);
@@ -1075,7 +1111,7 @@ export default function Home() {
     return () => { cancelled = true; };
     // getIdeasPage reads the filters captured in filterKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey, currentPage, reloadTick]);
+  }, [filterKey, currentPage, reloadTick, canLoad]);
 
   const toggleSelection = (idea: DetailRow) => {
     setSelectedIds(prev =>
