@@ -495,7 +495,7 @@ function makeRandomSeed() {
 
 function SortToggle({ value, onChange, block = false }: { value: SortOrder; onChange: (value: SortOrder) => void; block?: boolean }) {
   const options: { value: SortOrder; label: string; Icon: typeof ArrowDownIcon; title: string }[] = [
-    { value: "newest", label: "Newest", Icon: ArrowDownIcon, title: "Newest ideas first" },
+    { value: "newest", label: "Newest", Icon: ArrowDownIcon, title: "Recently added or edited first" },
     { value: "oldest", label: "Oldest", Icon: ArrowUpIcon, title: "Oldest ideas first" },
     { value: "random", label: "Random", Icon: ArrowPathIcon, title: "Shuffle the current results" },
   ];
@@ -1016,14 +1016,21 @@ function Library({ inBrowser }: { inBrowser: boolean }) {
       return { kind: "ok", rows: await attachGroupsToIdeas(orderedRows), total: idList.total, groupId };
     }
 
-    let query = supabase
-      .from("details")
-      .select("*, footage(id, file_path, title, channel_name)", { count: "exact" })
-      .eq("status", "idea");
-    query = applyFilters(query);
-    const { data, count, error } = await query
-      .order("created_at", { ascending: sortOrder === "oldest" })
-      .range(from, to);
+    // Newest: recently added or edited first. Oldest: by the day the idea was added.
+    const loadSorted = (column: "content_updated_at" | "created_at") => {
+      const ascending = sortOrder === "oldest";
+      return applyFilters(supabase
+        .from("details")
+        .select("*, footage(id, file_path, title, channel_name)", { count: "exact" })
+        .eq("status", "idea"))
+        .order(column, { ascending })
+        .order("id", { ascending })
+        .range(from, to);
+    };
+    let response = await loadSorted(sortOrder === "oldest" ? "created_at" : "content_updated_at");
+    // Before its migration the column does not exist (42703): sort by the added date.
+    if (response.error?.code === "42703") response = await loadSorted("created_at");
+    const { data, count, error } = response;
     // PostgREST can return 416 when removal makes the last page disappear.
     // Recount without a range so the user lands on the new last page.
     if (error?.code === "PGRST103" && page > 1) {
