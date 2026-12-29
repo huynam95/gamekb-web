@@ -7,6 +7,7 @@
  * matched back to ideas so each line in the editor knows which idea it is.
  */
 
+import { getClipIdentity } from "@/lib/assetLinks";
 import { buildScriptGuide, type ScriptGuideSection } from "@/lib/scriptGuide";
 
 export type ProjectAsset = {
@@ -170,25 +171,56 @@ export function removeIdeaFromDraft(draft: Draft, idea: ProjectIdea, section: Sc
   return { ...draft, content, assets, description };
 }
 
-/** Add an idea at the end: its line, its clips, its description block and game tags. */
+const assetFromClip = (idea: ProjectIdea, clip: ProjectIdea["clips"][number], order: number | null): ProjectAsset => ({
+  url: clip.file_path,
+  name: clip.title || clip.file_path.split("/").pop() || "Video",
+  channel_name: clip.channel_name,
+  idea_id: idea.id,
+  idea_title: idea.title,
+  game_title: idea.game_title,
+  idea_order: order,
+});
+
+/**
+ * Bring in clips the project's ideas have but its clip list lacks, e.g. a link added
+ * to an idea after it joined the project. Only for ideas that have a line in the script.
+ * Returns the same list when nothing is missing.
+ */
+export function addMissingClips(content: string, ideas: ProjectIdea[], assets: ProjectAsset[]): ProjectAsset[] {
+  const have = new Set(assets.map((asset) => getClipIdentity(asset.url || "")).filter(Boolean));
+  const { sections, bySection } = matchSectionsToIdeas(content, ideas, assets);
+  const added: ProjectAsset[] = [];
+  for (const section of sections) {
+    const idea = ideas.find((item) => item.id === bySection.get(section.id));
+    for (const clip of idea?.clips ?? []) {
+      const identity = getClipIdentity(clip.file_path);
+      if (!idea || !identity || have.has(identity)) continue;
+      have.add(identity);
+      added.push(assetFromClip(idea, clip, section.number ?? null));
+    }
+  }
+  if (!added.length) return assets;
+  const last = Number.MAX_SAFE_INTEGER;
+  return [...assets, ...added].sort((a, b) => (a.idea_order ?? last) - (b.idea_order ?? last));
+}
+
+/**
+ * Add an idea at the end: its line, its clips, its description block and game tags.
+ * Clips or a description block it already has here are kept, not doubled.
+ */
 export function addIdeaToDraft(draft: Draft, idea: ProjectIdea): Draft {
   const line = buildScriptLine(idea, idea.game_title);
   const content = draft.content.trim() ? `${draft.content.trim()}\n\n${line}` : line;
   const order = buildScriptGuide(content).filter((section) => !section.isHook).length;
+  const own = new Set(draft.assets.filter((asset) => asset.idea_id === idea.id).map((asset) => getClipIdentity(asset.url || "") ?? asset.url));
   const assets = [
-    ...draft.assets,
-    ...idea.clips.map((clip) => ({
-      url: clip.file_path,
-      name: clip.title || clip.file_path.split("/").pop() || "Video",
-      channel_name: clip.channel_name,
-      idea_id: idea.id,
-      idea_title: idea.title,
-      game_title: idea.game_title,
-      idea_order: order,
-    })),
+    ...draft.assets.map((asset) => (asset.idea_id === idea.id ? { ...asset, idea_order: order } : asset)),
+    ...idea.clips.filter((clip) => !own.has(getClipIdentity(clip.file_path) ?? clip.file_path)).map((clip) => assetFromClip(idea, clip, order)),
   ];
   const block = descriptionBlock(idea, idea.game_title);
-  const description = draft.description.trim() ? `${draft.description.trim()}\n\n${block}` : block;
+  const current = draft.description.trim();
+  const described = current.split(/\n{2,}/).some((part) => part.trim().split("\n")[0] === block.split("\n")[0]);
+  const description = described ? draft.description : current ? `${current}\n\n${block}` : block;
   return {
     ...draft,
     content,

@@ -42,14 +42,14 @@ import { ProjectTopicSelect } from "@/components/ProjectTopicSelect";
 import { useDismiss } from "@/components/ui/useDismiss";
 import { buildScriptGuide, type ScriptGuideSection } from "@/lib/scriptGuide";
 import { getScriptTopicValue } from "@/lib/scriptTopics";
-import { analyzeAssetLinks, countClips, formatTimestamp, getClipIdentity, getStartSeconds } from "@/lib/assetLinks";
+import { analyzeAssetLinks, countClips, formatTimestamp, getStartSeconds } from "@/lib/assetLinks";
 import { invalidateUsage } from "@/lib/ideaUsage";
 import { loadLinks } from "@/lib/ideaLinks";
 import { CAPTURE_META, CAPTURE_STATUSES, RECORDING_SETUP_MESSAGE, captureStatusPatch, isMissingRecordingColumns, type CaptureStatus } from "@/lib/recording";
 import type { VideoTheme } from "@/lib/videoThemes";
 import {
   addIdeaToDraft,
-  buildScriptLine,
+  addMissingClips,
   estimateSeconds,
   matchSectionsToIdeas,
   IDEA_SELECT,
@@ -515,7 +515,7 @@ export function ProjectEditor({
   script: EditorScript | null;
   onClose: () => void;
   onSave: (data: Partial<EditorScript>) => Promise<boolean>;
-  onRefresh: (id: number) => Promise<EditorScript | null>;
+  onRefresh: (id: number, quiet?: boolean) => Promise<EditorScript | null>;
   topics: VideoTheme[];
   topicsLoading: boolean;
   topicsError: string;
@@ -553,12 +553,49 @@ export function ProjectEditor({
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveVersionRef = useRef(0);
+  const lastCatchUpRef = useRef(0);
   const onSaveRef = useRef(onSave);
   useEffect(() => { onSaveRef.current = onSave; }, [onSave]);
 
   const scriptId = script?.id ?? null;
 
+  /* ---------- save ---------- */
+
+  const saveNow = useCallback(async (data: Partial<EditorScript>) => {
+    const snapshot = JSON.stringify(data);
+    if (snapshot === lastSavedRef.current) { setSaveState("saved"); return true; }
+    const version = ++saveVersionRef.current;
+    setSaveState("saving");
+    // Send only what changed here: the project may have been added to from another tab.
+    const before = JSON.parse(lastSavedRef.current || "{}") as Record<string, unknown>;
+    const changed = Object.fromEntries(Object.entries(data).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key]))) as Partial<EditorScript>;
+    const ok = Object.keys(changed).length ? await onSaveRef.current(changed) : true;
+    if (!ok) { if (version === saveVersionRef.current) setSaveState("error"); return false; }
+    lastSavedRef.current = snapshot;
+    if (version === saveVersionRef.current) setSaveState(JSON.stringify(latestRef.current) === snapshot ? "saved" : "saving");
+    return true;
+  }, []);
+
+  const update = useCallback((patch: Partial<EditorScript>) => {
+    const next = { ...latestRef.current, ...patch };
+    latestRef.current = next;
+    setFormData(next);
+    setSaveState("saving");
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => { saveTimerRef.current = null; void saveNow(latestRef.current); }, 400);
+  }, [saveNow]);
+
   /* ---------- load ---------- */
+
+  /** Clips added to the ideas since: put them in the project. A published video stays as it was. */
+  const syncClips = useCallback((list: ProjectIdea[]) => {
+    const latest = latestRef.current;
+    if (latest.status === "Published") return 0;
+    const before = latest.assets || [];
+    const next = addMissingClips(String(latest.content || ""), list, before);
+    if (next !== before) update({ assets: next });
+    return next.length - before.length;
+  }, [update]);
 
   const loadIdeas = useCallback(async (id: number) => {
     const { data: links, error } = await supabase.from("script_ideas").select("detail_id,position").eq("script_id", id).order("position");
@@ -567,8 +604,12 @@ export function ProjectEditor({
     if (!ids.length) { setIdeas([]); return; }
     const { data } = await supabase.from("details").select(IDEA_SELECT).in("id", ids);
     const byId = new Map(((data ?? []) as unknown as IdeaRow[]).map((row) => [row.id, row]));
-    setIdeas((links ?? []).map((link: { detail_id: number; position: number }) => byId.get(link.detail_id) && toProjectIdea(byId.get(link.detail_id)!, Number.isFinite(link.position) ? link.position : 0)).filter(Boolean) as ProjectIdea[]);
-  }, []);
+    if (latestRef.current.id !== id) return;
+    const list = (links ?? []).map((link: { detail_id: number; position: number }) => byId.get(link.detail_id) && toProjectIdea(byId.get(link.detail_id)!, Number.isFinite(link.position) ? link.position : 0)).filter(Boolean) as ProjectIdea[];
+    setIdeas(list);
+    const added = syncClips(list);
+    if (added) success(`${added} new clip${added === 1 ? "" : "s"} from your ideas added to this project.`, "Clips updated");
+  }, [syncClips, success]);
 
   useEffect(() => {
     if (!isOpen || !script) return;
@@ -592,29 +633,6 @@ export function ProjectEditor({
     loadLinks(ids).then(({ links: next }) => { if (active) setLinks(next); });
     return () => { active = false; };
   }, [ideaIdsKey]);
-
-  /* ---------- save ---------- */
-
-  const saveNow = useCallback(async (data: Partial<EditorScript>) => {
-    const snapshot = JSON.stringify(data);
-    if (snapshot === lastSavedRef.current) { setSaveState("saved"); return true; }
-    const version = ++saveVersionRef.current;
-    setSaveState("saving");
-    const ok = await onSaveRef.current(data);
-    if (!ok) { if (version === saveVersionRef.current) setSaveState("error"); return false; }
-    lastSavedRef.current = snapshot;
-    if (version === saveVersionRef.current) setSaveState(JSON.stringify(latestRef.current) === snapshot ? "saved" : "saving");
-    return true;
-  }, []);
-
-  const update = useCallback((patch: Partial<EditorScript>) => {
-    const next = { ...latestRef.current, ...patch };
-    latestRef.current = next;
-    setFormData(next);
-    setSaveState("saving");
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => { saveTimerRef.current = null; void saveNow(latestRef.current); }, 400);
-  }, [saveNow]);
 
   /** When lines are deleted by hand, drop the clips that belonged to them (same rule as before). */
   const reconcileAssets = (previousContent: string, nextContent: string, assets: ProjectAsset[]) => {
@@ -647,6 +665,8 @@ export function ProjectEditor({
       const nextAssets = reconcileAssets(lastSyncedContentRef.current, String(latest.content || ""), latest.assets || []);
       lastSyncedContentRef.current = String(latest.content || "");
       if (JSON.stringify(nextAssets) !== JSON.stringify(latest.assets || [])) update({ assets: nextAssets });
+      // A line that came back (undo, paste) gets its clips back.
+      syncClips(ideas ?? []);
     }, 650);
   };
 
@@ -727,19 +747,6 @@ export function ProjectEditor({
   const downloadAssets = assetAnalysis.uniqueAssets.filter((asset) => !(asset.idea_id != null && ownFootageIds.has(asset.idea_id)));
   const toRecord = (ideas ?? []).filter((idea) => idea.capture_status === "to_record").length;
 
-  const missingClips = useMemo(() => {
-    const have = new Set(assets.map((a) => getClipIdentity(a.url || "")).filter(Boolean));
-    const seen = new Set<string>();
-    const result: { idea: ProjectIdea; clip: ProjectIdea["clips"][number] }[] = [];
-    for (const idea of ideas ?? []) for (const clip of idea.clips) {
-      const id = getClipIdentity(clip.file_path);
-      if (!id || have.has(id) || seen.has(id)) continue;
-      seen.add(id);
-      result.push({ idea, clip });
-    }
-    return result;
-  }, [assets, ideas]);
-
   /* ---------- idea actions ---------- */
 
   const draftOf = () => ({
@@ -782,13 +789,11 @@ export function ProjectEditor({
     success(`“${idea.title}” added as idea #${buildScriptGuide(next.content).filter((s) => !s.isHook).length}.`, "Idea added");
   };
 
-  /** Put a linked idea's line back into the script. */
+  /** Put a linked idea's line back into the script, with its clips and description block. */
   const addLineFor = (idea: ProjectIdea) => {
-    const draft = draftOf();
-    const line = buildScriptLine(idea, idea.game_title);
-    const nextContent = draft.content.trim() ? `${draft.content.trim()}\n\n${line}` : line;
-    lastSyncedContentRef.current = nextContent;
-    update({ content: nextContent });
+    const next = addIdeaToDraft(draftOf(), idea);
+    lastSyncedContentRef.current = next.content;
+    update(next);
   };
 
   /** Put the script's idea lines in this order (section ids, hook excluded). */
@@ -851,24 +856,6 @@ export function ProjectEditor({
     applySectionOrder(ids);
   };
 
-  const addMissingClips = () => {
-    const sectionOf = (ideaId: number) => {
-      const sectionId = Array.from(match.bySection.entries()).find(([, id]) => id === ideaId)?.[0];
-      return match.sections.find((s) => s.id === sectionId)?.number ?? null;
-    };
-    const added = missingClips.map(({ idea, clip }) => ({
-      url: clip.file_path,
-      name: clip.title || clip.file_path.split("/").pop() || "Video",
-      channel_name: clip.channel_name,
-      idea_id: idea.id,
-      idea_title: idea.title,
-      game_title: idea.game_title,
-      idea_order: sectionOf(idea.id),
-    }));
-    update({ assets: [...(latestRef.current.assets || []), ...added].sort((a, b) => (a.idea_order ?? Number.MAX_SAFE_INTEGER) - (b.idea_order ?? Number.MAX_SAFE_INTEGER)) });
-    success(`${added.length} clip${added.length === 1 ? "" : "s"} added.`, "Clips updated");
-  };
-
   /* ---------- misc ---------- */
 
   const copy = async (text: string, what: string) => {
@@ -899,6 +886,31 @@ export function ProjectEditor({
     void loadIdeas(script.id);
     success("Project reloaded.", "Refreshed");
   };
+
+  /** Coming back to this tab: pick up ideas and clips added elsewhere, unless something here is unsaved. */
+  const catchUp = async () => {
+    if (!isOpen || !script || refreshing || editingRow || Date.now() - lastCatchUpRef.current < 3000) return;
+    const before = latestRef.current;
+    if (saveTimerRef.current || syncTimerRef.current || JSON.stringify(before) !== lastSavedRef.current) return;
+    lastCatchUpRef.current = Date.now();
+    const fresh = await onRefresh(script.id, true);
+    if (!fresh || latestRef.current !== before) return;
+    if (JSON.stringify(fresh) !== lastSavedRef.current) {
+      setFormData(fresh);
+      latestRef.current = fresh;
+      lastSavedRef.current = JSON.stringify(fresh);
+      lastSyncedContentRef.current = String(fresh.content || "");
+    }
+    void loadIdeas(script.id);
+  };
+  const catchUpRef = useRef(catchUp);
+  useEffect(() => { catchUpRef.current = catchUp; });
+  useEffect(() => {
+    const onReturn = () => { if (document.visibilityState === "visible") void catchUpRef.current(); };
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => { window.removeEventListener("focus", onReturn); document.removeEventListener("visibilitychange", onReturn); };
+  }, []);
 
   const jumpTo = (start: number, end: number) => {
     setTab("script");
@@ -1164,14 +1176,6 @@ export function ProjectEditor({
     </div>
   );
 
-  const missingBanner = missingClips.length > 0 && (
-    <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
-      <ExclamationTriangleIcon className="h-5 w-5 shrink-0" />
-      <p className="min-w-0 flex-1 text-xs"><span className="font-semibold">{missingClips.length} clip{missingClips.length === 1 ? "" : "s"} from these ideas {missingClips.length === 1 ? "is" : "are"} not in the list</span><span className="block truncate opacity-80">{Array.from(new Set(missingClips.map((m) => m.idea.title))).join(" · ")}</span></p>
-      <Button variant="accent" size="sm" onClick={addMissingClips} className="shrink-0 bg-amber-600 hover:bg-amber-700"><PlusIcon className="h-4 w-4" /> Add</Button>
-    </div>
-  );
-
   const otherClipsBlock = otherClips.length > 0 && (
     <div className="overflow-hidden rounded-2xl border border-line bg-surface">
       <div className="flex items-center gap-2 bg-surface-sunken px-3 py-2">
@@ -1289,7 +1293,6 @@ export function ProjectEditor({
       <div className={`grid gap-3 ${columns} lg:gap-4`}>
         <p className="self-start text-xs text-fg-4 lg:pt-2">Leave a blank line inside a box to split it into a new line.</p>
         <div className="min-w-0 space-y-3">
-          {missingBanner}
           {otherClipsBlock}
           {unplacedBlock}
           {addIdeaBlock}
@@ -1303,7 +1306,6 @@ export function ProjectEditor({
   const ideasPanel = (
     <div className="flex min-h-0 flex-col gap-3">
       {ideasSummary}
-      {missingBanner}
       <ol className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
         {guide.length === 0 && <li className="rounded-2xl border border-dashed border-line-strong p-5 text-center text-xs text-fg-4">The script is empty. Add an idea below.</li>}
         {guide.map((section) => (

@@ -271,10 +271,10 @@ export function ProjectsPage({ kind }: { kind: ProjectKind }) {
     }
   };
 
-  const refreshScriptProject = async (id: number) => {
+  const refreshScriptProject = async (id: number, quiet = false) => {
     const { data, error } = await supabase.from("scripts").select("*").eq("id", id).single();
     if (error || !data) {
-      notifyError(error?.message || "Could not load the latest project data.", "Refresh failed");
+      if (!quiet) notifyError(error?.message || "Could not load the latest project data.", "Refresh failed");
       return null;
     }
 
